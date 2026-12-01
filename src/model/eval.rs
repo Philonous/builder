@@ -12,10 +12,12 @@ use super::parameters;
 pub use super::value::{Type, Value};
 use crate::error;
 use crate::error::WithSpan;
+use crate::model::rule::database;
 use crate::model::rule::Target;
+use crate::model::rule::TargetResult;
 use crate::model::rule::{
-    self, Module, ModuleId, Modules, Rule, RuleId, TargetType, TargetTypeId,
-    TargetTypes, Rules,
+    self, Module, ModuleId, Modules, Rule, RuleId, Rules, TargetType,
+    TargetTypeId, TargetTypes,
 };
 use crate::model::value::display::{DisplayCtx, WithDisplayCtxExt};
 use crate::model::value::record;
@@ -45,8 +47,12 @@ pub enum Error {
     DependencyError(String),
     #[error("Target {0} matches multiple rules")]
     AmbiguousTarget(String),
-    #[error("Target {0} matches no rule")]
-    RuleNotFound(String),
+    #[error(
+        "Dependency {0} has no corresponding rule and resource does not exist"
+    )]
+    DependencyNotFound(String),
+    #[error("{0} was requested as a target but is not a target type")]
+    NotATargetType(String),
     #[error("Assertion failed: {0}")]
     AssertionFailed(String),
     #[error("Error while handling build database")]
@@ -175,10 +181,7 @@ impl<'a> From<Value> for Expr {
 
 #[derive(Debug, Clone)]
 pub enum Deferrable {
-    Deferred {
-        rule: rule::RuleId,
-        target: Target,
-    },
+    Deferred { target: Target },
     Immediate(Value),
 }
 
@@ -191,12 +194,12 @@ impl From<Value> for Deferrable {
 impl Deferrable {
     pub fn force(&self, ctx: &mut EvalContext) -> Result<Value, Error> {
         Ok(match self {
-            Deferrable::Deferred { rule, target } => {
+            Deferrable::Deferred { target } => {
                 // Forcing a value is a layer boundary - later
                 // dependencies can depend on this value, so they have
                 // to be in a new layer
                 ctx.dependencies.new_layer();
-                ctx.scheduler.demand(ctx.resolved, target.clone())?.value
+                ctx.demand(ctx.resolved, target)?.value
             }
             Deferrable::Immediate(value) => value.clone(),
         })
@@ -270,13 +273,11 @@ impl Expr {
                         .clone(),
                     module: ctx.module,
                 };
-                // register dependency
-                ctx.dependencies.add(target.clone());
 
-                let rule = ctx.scheduler.add(ctx.resolved, &target)?;
+                let rule =
+                    ctx.scheduler.schedule_target(ctx.resolved, &target)?;
                 ctx.outstanding.push(target.clone());
                 Deferrable::Deferred {
-                    rule,
                     target: target.clone(),
                 }
             }
@@ -578,7 +579,7 @@ impl<'a> EvalContext<'a> {
         self.dependencies.new_layer();
         for outstanding in std::mem::take(self.outstanding) {
             tracing::trace!("Flushing dependency: {:?}", outstanding);
-            self.scheduler.demand(self.resolved, outstanding)?;
+            self.demand(self.resolved, &outstanding)?;
         }
         Ok(())
     }
@@ -587,6 +588,21 @@ impl<'a> EvalContext<'a> {
         self.scheduler
             .base_dir
             .join(&self.resolved[self.module].workdir)
+    }
+
+    pub fn demand(
+        &mut self,
+        resolved: ResolvedRef<'_>,
+        target: &Target,
+    ) -> Result<TargetResult, Error> {
+        let result = self.scheduler.demand(resolved, target)?;
+        self.dependencies.add(database::Dependency {
+            target: target.clone(),
+            trace: result.trace.clone(),
+            fast_trace: None, // TODO
+            result: result.value.clone(),
+        });
+        Ok(result)
     }
 }
 
@@ -701,7 +717,6 @@ pub fn builtin_fun_print_debug(interner: &mut Rodeo) -> Fun {
             },
         )]),
 
-        // print
         barrier: false,
         body: FunBody::Builtin(|ctx, args| match args {
             [v] => {

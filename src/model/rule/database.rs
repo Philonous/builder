@@ -209,13 +209,42 @@ impl SerializedModule {
 }
 
 #[derive(Serialize, Deserialize, Debug, Hash)]
+pub struct SerializedDependency {
+    pub target: SerializedTarget,
+    // Last seen trace and fast trace
+    pub trace: Option<Trace>,
+    pub fast_trace: Option<FastTrace>,
+    pub result: SerializedValue,
+}
+
+impl SerializedDependency {
+    pub fn resolve(self, resolver: &mut Resolver) -> Result<Dependency, Error> {
+        Ok(Dependency {
+            target: self.target.resolve(resolver)?,
+            fast_trace: self.fast_trace,
+            trace: self.trace,
+            result: self.result.resolve(resolver)?,
+        })
+    }
+
+    fn from_resolved(dbe: &Dependency, resolved: ResolvedRef<'_>) -> Self {
+        Self {
+            target: SerializedTarget::from_resolved(&dbe.target, resolved),
+            fast_trace: dbe.fast_trace.clone(),
+            trace: dbe.trace.clone(),
+            result: SerializedValue::from_resolved(&dbe.result, resolved),
+        }
+    }
+}
+
+#[derive(Serialize, Deserialize, Debug, Hash)]
 pub struct SerializedDatabaseEntry {
     pub module: SerializedModule,
     pub target: SerializedRecord,
     pub fast_trace: Option<FastTrace>,
     pub trace: Option<Trace>,
     pub result: SerializedValue,
-    pub dependencies: Vec<Vec<SerializedTarget>>,
+    pub dependencies: Vec<Vec<SerializedDependency>>,
 }
 
 impl SerializedDatabaseEntry {
@@ -245,7 +274,7 @@ impl SerializedDatabaseEntry {
     }
 
     fn from_resolved(dbe: &DatabaseEntry, resolved: ResolvedRef<'_>) -> Self {
-        SerializedDatabaseEntry {
+        Self {
             module: SerializedModule::from_resolved(
                 dbe.target.module,
                 resolved,
@@ -263,12 +292,23 @@ impl SerializedDatabaseEntry {
                 .map(|group| {
                     group
                         .iter()
-                        .map(|r| SerializedTarget::from_resolved(r, resolved))
+                        .map(|dep| {
+                            SerializedDependency::from_resolved(dep, resolved)
+                        })
                         .collect()
                 })
                 .collect(),
         }
     }
+}
+
+#[derive(Debug, Hash, Clone)]
+pub struct Dependency {
+    pub target: Target,
+    // Last seen trace and fast trace
+    pub trace: Option<Trace>,
+    pub fast_trace: Option<FastTrace>,
+    pub result: Value,
 }
 
 #[derive(Debug, Clone)]
@@ -281,7 +321,7 @@ pub struct DatabaseEntry {
     // dependencies in later laters may depend on dependencies in
     // earlier layers. Dependencies in the same layer are independent
     // and be handled in parallel
-    pub dependencies: Vec<Vec<Target>>,
+    pub dependencies: Vec<Vec<Dependency>>,
 }
 
 pub struct Database {
@@ -291,6 +331,37 @@ pub struct Database {
 }
 
 impl Database {
+    pub fn load_and_dump_raw(
+        path: impl AsRef<std::path::Path>,
+        block: bool,
+    ) -> Result<(), Error> {
+        let Some(mut store) = store::Store::open(path, block)? else {
+            eprintln!("Database is locked");
+            return Ok(());
+        };
+        for row in &mut store {
+            let item = match row {
+                Ok(bytes) => bytes,
+                Err(e) => {
+                    eprintln!("Error reading from database: {}", e);
+                    return Err(Error::Record);
+                }
+            };
+            let serialized_entry: SerializedDatabaseEntry =
+                match postcard::from_bytes(&item) {
+                    Ok(dbentry) => dbentry,
+                    Err(e) => {
+                        tracing::error!(
+                            "Could not deserialize database entry: {e}"
+                        );
+                        return Err(Error::Deserialization);
+                    }
+                };
+            println!("{:?}", serialized_entry);
+        }
+        Ok(())
+    }
+
     pub fn load(
         path: impl AsRef<std::path::Path>,
         block: bool,

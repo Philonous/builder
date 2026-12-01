@@ -6,15 +6,15 @@ input_file: src/parser/test/parser/example1.in
 Ok(
     Ast {
         decls: [
-            Target {
+            Rule {
                 args: LitArguments(
                     [],
                 ),
-                ident: File(
+                target: File(
                     FileIdent(
                         Spanned {
                             inner: "dist/exe",
-                            span: 7..17,
+                            span: 5..15,
                         },
                     ),
                 ),
@@ -25,7 +25,7 @@ Ok(
                                 inner: Ident(
                                     "exe",
                                 ),
-                                span: 58..61,
+                                span: 56..59,
                             },
                             Expr(
                                 Spanned {
@@ -37,7 +37,7 @@ Ok(
                                             },
                                         ),
                                     ),
-                                    span: 64..86,
+                                    span: 62..84,
                                 },
                             ),
                         ),
@@ -52,16 +52,16 @@ Ok(
                                                         FileIdent(
                                                             Spanned {
                                                                 inner: "Cargo.toml",
-                                                                span: 134..146,
+                                                                span: 132..144,
                                                             },
                                                         ),
                                                     ),
-                                                    span: 134..146,
+                                                    span: 132..144,
                                                 },
                                             ),
                                         ),
                                     ),
-                                    span: 129..147,
+                                    span: 127..145,
                                 },
                             ),
                         ),
@@ -76,16 +76,16 @@ Ok(
                                                         FileIdent(
                                                             Spanned {
                                                                 inner: "Cargo.lock",
-                                                                span: 156..168,
+                                                                span: 154..166,
                                                             },
                                                         ),
                                                     ),
-                                                    span: 156..168,
+                                                    span: 154..166,
                                                 },
                                             ),
                                         ),
                                     ),
-                                    span: 151..169,
+                                    span: 149..167,
                                 },
                             ),
                         ),
@@ -115,23 +115,23 @@ Ok(
                                                                                             },
                                                                                         ),
                                                                                     ),
-                                                                                    span: 225..235,
+                                                                                    span: 223..233,
                                                                                 },
                                                                             ),
                                                                         ),
-                                                                        span: 225..235,
+                                                                        span: 223..233,
                                                                     },
                                                                 ],
                                                             ),
-                                                            span: 224..236,
+                                                            span: 222..234,
                                                         },
                                                     ),
-                                                    span: 220..236,
+                                                    span: 218..234,
                                                 },
                                             ),
                                         ),
                                     ),
-                                    span: 215..237,
+                                    span: 213..235,
                                 },
                             ),
                         ),
@@ -143,20 +143,20 @@ Ok(
                                             executable: BareString(
                                                 Spanned {
                                                     inner: "cargo",
-                                                    span: 304..309,
+                                                    span: 302..307,
                                                 },
                                             ),
                                             args: [
                                                 BareString(
                                                     Spanned {
                                                         inner: "build",
-                                                        span: 310..315,
+                                                        span: 308..313,
                                                     },
                                                 ),
                                             ],
                                         },
                                     ),
-                                    span: 303..316,
+                                    span: 301..314,
                                 },
                             ),
                         ),
@@ -164,16 +164,16 @@ Ok(
                     returns_last_value: true,
                 },
             },
-            Target {
+            Rule {
                 args: LitArguments(
                     [],
                 ),
-                ident: Normal {
+                target: Normal {
                     name: Spanned {
                         inner: Ident(
                             "docker",
                         ),
-                        span: 328..334,
+                        span: 324..330,
                     },
                     pattern: Patterns(
                         [
@@ -191,7 +191,7 @@ Ok(
                                         ),
                                     ),
                                 },
-                                span: 335..348,
+                                span: 331..344,
                             },
                         ],
                     ),
@@ -209,16 +209,16 @@ Ok(
                                                         FileIdent(
                                                             Spanned {
                                                                 inner: "dist/exe",
-                                                                span: 359..369,
+                                                                span: 355..365,
                                                             },
                                                         ),
                                                     ),
-                                                    span: 359..369,
+                                                    span: 355..365,
                                                 },
                                             ),
                                         ),
                                     ),
-                                    span: 354..370,
+                                    span: 350..366,
                                 },
                             ),
                         ),
@@ -230,20 +230,20 @@ Ok(
                                             executable: BareString(
                                                 Spanned {
                                                     inner: "docker",
-                                                    span: 446..452,
+                                                    span: 442..448,
                                                 },
                                             ),
                                             args: [
                                                 BareString(
                                                     Spanned {
                                                         inner: "build",
-                                                        span: 453..458,
+                                                        span: 449..454,
                                                     },
                                                 ),
                                                 BareString(
                                                     Spanned {
                                                         inner: "-t",
-                                                        span: 459..461,
+                                                        span: 455..457,
                                                     },
                                                 ),
                                                 String(
@@ -254,7 +254,7 @@ Ok(
                                                                     inner: Ident(
                                                                         "target",
                                                                     ),
-                                                                    span: 463..471,
+                                                                    span: 459..467,
                                                                 },
                                                             ),
                                                         ],
@@ -263,12 +263,30 @@ Ok(
                                             ],
                                         },
                                     ),
-                                    span: 445..473,
+                                    span: 441..469,
+                                },
+                            ),
+                        ),
+                        Let(
+                            Spanned {
+                                inner: Ident(
+                                    "bool",
+                                ),
+                                span: 478..482,
+                            },
+                            Expr(
+                                Spanned {
+                                    inner: Lit(
+                                        Bool(
+                                            false,
+                                        ),
+                                    ),
+                                    span: 485..490,
                                 },
                             ),
                         ),
                     ],
-                    returns_last_value: true,
+                    returns_last_value: false,
                 },
             },
         ],

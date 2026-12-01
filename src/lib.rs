@@ -35,9 +35,15 @@ use log::blog;
 #[derive(clap::Parser, Debug)]
 #[command(name = "myapp")]
 struct Cli {
-    /// Optional input file; valid before or after the command.
-    #[arg(short, long, global = true, value_name = "PATH")]
-    file: Option<PathBuf>,
+    /// Buildfile
+    #[arg(
+        short,
+        long,
+        global = true,
+        value_name = "PATH",
+        default_value = "Buildfile"
+    )]
+    file: PathBuf,
 
     #[arg(short, long, global = true, value_name = "PATH")]
     working_dir: Option<PathBuf>,
@@ -54,24 +60,48 @@ struct Cli {
 
 #[derive(Subcommand, Debug)]
 enum Command {
-    /// Validate; takes no arguments.
+    /// Validate the Buildfile
     Check,
 
-    /// Dump tokens.
-    DumpTokens,
-
-    /// Dump zero or more items.
-    DumpParse,
-
-    Dump,
-
-    /// Run one or more items
+    /// Run one or more targets
     Run {
         #[arg(required = true)]
         request: String,
     },
-    /// List the targets that can be run
+    /// List available targets
     Targets,
+
+    /// Debug commands
+    Debug(DebugArgs),
+}
+
+#[derive(clap::Args, Debug)]
+struct DebugArgs {
+    #[command(subcommand)]
+    command: DebugCommand,
+}
+
+#[derive(clap::Args, Debug)]
+struct DumpDatabaseArgs {
+    #[arg(long)]
+    /// Dump database entries without resolving them against the
+    /// buildfile and without deduplicating them`
+    raw: bool,
+}
+
+#[derive(Subcommand, Debug)]
+enum DebugCommand {
+    /// Dump tokens.
+    DumpTokens,
+
+    /// Dump parsed AST
+    DumpParse,
+
+    /// Dump parsed and resolved buildfile
+    DumpDecls,
+
+    /// Dump contents of the database
+    DumpDatabase(DumpDatabaseArgs),
 }
 
 impl Cli {
@@ -199,8 +229,6 @@ pub fn main() {
         .with_target(false)
         .init();
 
-    let file = &cli.file.unwrap_or(PathBuf::from("Buildfile"));
-
     match cli.command {
         Command::Check => {
             let cwd = match cli.working_dir {
@@ -208,10 +236,10 @@ pub fn main() {
                 Some(working_dir) => std::path::absolute(working_dir),
             }
             .expect("cwd");
-            let src = Arc::new(read_file(&file));
+            let src = Arc::new(read_file(&cli.file));
             let ast = parse(&src);
             let _ = resolve(&src, ast, Default::default());
-            println!("Source file {:?} checked without errors", &file);
+            println!("Source file {:?} checked without errors", &cli.file);
         }
         Command::Run { request } => {
             let cwd = match cli.working_dir {
@@ -219,7 +247,7 @@ pub fn main() {
                 Some(working_dir) => std::path::absolute(working_dir),
             }
             .expect("cwd");
-            let src = Arc::from(read_file(file).as_str());
+            let src = Arc::from(read_file(&cli.file).as_str());
             let source = Source::from(Arc::clone(&src));
 
             match run(&cwd, &src, &request) {
@@ -245,7 +273,7 @@ pub fn main() {
                 Some(working_dir) => std::path::absolute(working_dir),
             }
             .expect("cwd");
-            let src = Arc::new(read_file(&file));
+            let src = Arc::new(read_file(&cli.file));
             let ast = parse(&src);
             let resolved = resolve(&src, ast, Default::default());
             for name in resolved.rules.targets() {
@@ -253,31 +281,56 @@ pub fn main() {
             }
         }
 
-        Command::DumpTokens => {
-            let src = Arc::new(read_file(&file));
-            let tokens: Vec<(Result<parser::lexer::Token, _>, logos::Span)> =
-                parser::lexer::Tokenizer::new(src.as_str()).collect();
-            for tok in tokens {
-                println!("{:?}", tok);
+        Command::Debug(debug_args) => match debug_args.command {
+            DebugCommand::DumpTokens => {
+                let src = Arc::new(read_file(&cli.file));
+                let tokens: Vec<(
+                    Result<parser::lexer::Token, _>,
+                    logos::Span,
+                )> = parser::lexer::Tokenizer::new(src.as_str()).collect();
+                for tok in tokens {
+                    println!("{:?}", tok);
+                }
             }
-        }
 
-        Command::DumpParse => {
-            let src = Arc::new(read_file(&file));
-            let ast = parse(&src);
-            println!("{:?}", ast)
-        }
-
-        Command::Dump => {
-            let src = Arc::new(read_file(&file));
-            let cwd = match cli.working_dir {
-                None => std::env::current_dir(),
-                Some(working_dir) => std::path::absolute(working_dir),
+            DebugCommand::DumpParse => {
+                let src = Arc::new(read_file(&cli.file));
+                let ast = parse(&src);
+                println!("{:?}", ast)
             }
-            .expect("cwd");
-            let ast = parse(&src);
-            let decls = resolve(&src, ast, Default::default());
-            println!("{:?}", decls)
-        }
+
+            DebugCommand::DumpDecls => {
+                let src = Arc::new(read_file(&cli.file));
+                let cwd = match cli.working_dir {
+                    None => std::env::current_dir(),
+                    Some(working_dir) => std::path::absolute(working_dir),
+                }
+                .expect("cwd");
+                let ast = parse(&src);
+                let decls = resolve(&src, ast, Default::default());
+                println!("{:?}", decls)
+            }
+
+            DebugCommand::DumpDatabase(args) => {
+                let cwd = match cli.working_dir {
+                    None => std::env::current_dir(),
+                    Some(working_dir) => std::path::absolute(working_dir),
+                }
+                .expect("cwd");
+                if args.raw {
+                    match Database::load_and_dump_raw(
+                        cwd.join("build.db"),
+                        false,
+                    ) {
+                        Ok(()) => (),
+                        Err(e) => {
+                            eprintln!("Reading database failed with: {e}")
+                        }
+                    }
+                } else {
+                    todo!()
+                }
+            }
+        },
     }
 }

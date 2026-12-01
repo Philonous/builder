@@ -1,5 +1,6 @@
 rule @dist/exe {
 
+  need(task("app")) as frob;
   # Declare variable for reuse
   let exe = "target/\"build\"/exe";
 
@@ -17,6 +18,8 @@ rule @dist/exe {
   let foo="foo";
   let bar="quux";
   let bla="{foo}/{bar}";
+
+  print(task("app"));
 
   print("Hello {bla} World");
   print("Hello $\{\} World")

@@ -340,11 +340,11 @@ input_file: src/parser/test/lexer/example1.in
         Ok(
             Normal(
                 Ident(
-                    "target",
+                    "rule",
                 ),
             ),
         ),
-        305..311,
+        305..309,
     ),
     (
         Ok(
@@ -352,7 +352,7 @@ input_file: src/parser/test/lexer/example1.in
                 ParenOpen,
             ),
         ),
-        311..312,
+        309..310,
     ),
     (
         Ok(
@@ -362,7 +362,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        312..324,
+        310..322,
     ),
     (
         Ok(
@@ -370,7 +370,7 @@ input_file: src/parser/test/lexer/example1.in
                 ParenClose,
             ),
         ),
-        324..325,
+        322..323,
     ),
     (
         Ok(
@@ -378,7 +378,7 @@ input_file: src/parser/test/lexer/example1.in
                 StringStart,
             ),
         ),
-        326..327,
+        324..325,
     ),
     (
         Ok(
@@ -391,7 +391,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        327..330,
+        325..328,
     ),
     (
         Ok(
@@ -399,7 +399,7 @@ input_file: src/parser/test/lexer/example1.in
                 StringEnd,
             ),
         ),
-        330..331,
+        328..329,
     ),
     (
         Ok(
@@ -407,7 +407,7 @@ input_file: src/parser/test/lexer/example1.in
                 BraceOpen,
             ),
         ),
-        332..333,
+        330..331,
     ),
     (
         Ok(
@@ -415,7 +415,7 @@ input_file: src/parser/test/lexer/example1.in
                 Need,
             ),
         ),
-        336..340,
+        334..338,
     ),
     (
         Ok(
@@ -423,7 +423,7 @@ input_file: src/parser/test/lexer/example1.in
                 ParenOpen,
             ),
         ),
-        340..341,
+        338..339,
     ),
     (
         Ok(
@@ -431,7 +431,7 @@ input_file: src/parser/test/lexer/example1.in
                 StringStart,
             ),
         ),
-        341..342,
+        339..340,
     ),
     (
         Ok(
@@ -444,7 +444,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        342..350,
+        340..348,
     ),
     (
         Ok(
@@ -452,7 +452,7 @@ input_file: src/parser/test/lexer/example1.in
                 StringEnd,
             ),
         ),
-        350..351,
+        348..349,
     ),
     (
         Ok(
@@ -460,7 +460,7 @@ input_file: src/parser/test/lexer/example1.in
                 ParenClose,
             ),
         ),
-        351..352,
+        349..350,
     ),
     (
         Ok(
@@ -468,7 +468,7 @@ input_file: src/parser/test/lexer/example1.in
                 Semicolon,
             ),
         ),
-        352..353,
+        350..351,
     ),
     (
         Ok(
@@ -476,7 +476,7 @@ input_file: src/parser/test/lexer/example1.in
                 CommandStart,
             ),
         ),
-        427..428,
+        425..426,
     ),
     (
         Ok(
@@ -486,7 +486,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        428..434,
+        426..432,
     ),
     (
         Ok(
@@ -496,7 +496,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        435..440,
+        433..438,
     ),
     (
         Ok(
@@ -506,13 +506,13 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        441..443,
+        439..441,
     ),
     (
         Err(
             Other,
         ),
-        444..445,
+        442..443,
     ),
     (
         Ok(
@@ -522,7 +522,7 @@ input_file: src/parser/test/lexer/example1.in
                 ),
             ),
         ),
-        445..453,
+        443..451,
     ),
     (
         Ok(
@@ -530,7 +530,7 @@ input_file: src/parser/test/lexer/example1.in
                 CommandEnd,
             ),
         ),
-        453..454,
+        451..452,
     ),
     (
         Ok(
@@ -538,6 +538,6 @@ input_file: src/parser/test/lexer/example1.in
                 BraceClose,
             ),
         ),
-        456..457,
+        454..455,
     ),
 ]

@@ -6,15 +6,15 @@ input_file: src/parser/test/parser/task-target.in
 Ok(
     Ast {
         decls: [
-            Target {
+            Rule {
                 args: LitArguments(
                     [],
                 ),
-                ident: Task(
+                target: Task(
                     TaskIdent(
                         Spanned {
                             inner: "1",
-                            span: 7..9,
+                            span: 5..7,
                         },
                     ),
                 ),

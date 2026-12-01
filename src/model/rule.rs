@@ -60,12 +60,10 @@ pub enum TraceFun {
         fast: fn(
             &Target,
             eval::ResolvedRef<'_>,
-            &Path,
         ) -> Result<Option<FastTrace>, eval::Error>,
         trace: fn(
             &Target,
             eval::ResolvedRef<'_>,
-            &Path,
         ) -> Result<Option<Trace>, eval::Error>,
     },
 }
@@ -115,22 +113,18 @@ impl TraceFun {
         &self,
         target: &Target,
         resolved: eval::ResolvedRef<'_>,
-        base_dir: &Path,
     ) -> Result<Option<FastTrace>, eval::Error> {
         match self {
-            TraceFun::Builtin { fast, .. } => fast(target, resolved, base_dir),
+            TraceFun::Builtin { fast, .. } => fast(target, resolved),
         }
     }
     fn trace(
         &self,
         target: &Target,
         resolved: eval::ResolvedRef<'_>,
-        base_dir: &Path,
     ) -> Result<Option<Trace>, eval::Error> {
         match self {
-            TraceFun::Builtin { trace, .. } => {
-                trace(target, resolved, base_dir)
-            }
+            TraceFun::Builtin { trace, .. } => trace(target, resolved),
         }
     }
 }
@@ -138,8 +132,8 @@ impl TraceFun {
 impl Default for TraceFun {
     fn default() -> Self {
         TraceFun::Builtin {
-            fast: |_, _, _| Ok(None),
-            trace: |_, _, _| Ok(None),
+            fast: |_, _| Ok(None),
+            trace: |_, _| Ok(None),
         }
     }
 }
@@ -209,11 +203,15 @@ pub struct TargetType {
 #[derive(Debug, Clone)]
 pub struct TargetResult {
     pub value: Value,
-    pub clean: bool,
+    // Some target types like tasks don't produce traces
+    pub trace: Option<Trace>,
     // True if the rule ran, false if it was skipped because its
     // dependencies were clean
     // TODO
     pub ran: bool,
+    // Did the trace change from before to after the run
+    // Only used for reporting
+    pub clean: bool,
 }
 
 impl TargetType {
@@ -305,9 +303,10 @@ impl TargetTypes {
 }
 
 const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
-    fast: |target, resolved, base_dir| {
+    fast: |target, resolved| {
         let module = &resolved[target.module];
         let rec = &target.record;
+        let base_dir = &module.workdir;
         let path = base_dir
             .join(module.workdir.join(rec.values[0].expect_string(resolved)?));
 
@@ -330,9 +329,10 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
             ),
         }))
     },
-    trace: |target, resolved, base_dir| {
+    trace: |target, resolved| {
         let module = &resolved[target.module];
         let rec = &target.record;
+        let base_dir = &module.workdir;
         let path = base_dir
             .join(module.workdir.join(rec.values[0].expect_string(resolved)?));
         tracing::debug!(
@@ -426,8 +426,8 @@ pub fn register_target_type_task(
         0,
         // Tasks don't have traces
         TraceFun::Builtin {
-            fast: |_, _, _| Ok(None),
-            trace: |_, _, _| Ok(None),
+            fast: |_, _| Ok(None),
+            trace: |_, _| Ok(None),
         },
         TASK_DISPL_FUN,
     )
@@ -452,7 +452,7 @@ pub struct Rule {
 
 // List of independent dependencies (each group can be run in parallel)
 #[derive(Debug)]
-pub struct Dependencies(Vec<Vec<Target>>);
+pub struct Dependencies(Vec<Vec<database::Dependency>>);
 
 impl Dependencies {
     // Invariants
@@ -461,12 +461,14 @@ impl Dependencies {
     pub fn new() -> Self {
         Dependencies(vec![vec![]])
     }
-    pub fn add(&mut self, dep: Target) {
+    pub fn add(&mut self, dep: database::Dependency) {
         self.0.last_mut().unwrap().push(dep);
         tracing::trace!("Added outstanding dependency, deps now: {:?}", self.0);
     }
     // We encountered a barrier, start a new group
     pub fn new_layer(&mut self) {
+        // There is at least one element in self.0 according to
+        // invariant
         if self.0.last().unwrap().len() > 0 {
             self.0.push(vec![]);
         }
@@ -528,9 +530,8 @@ impl Rule {
         }
     }
 
-    /// Given a database entry, check if all registered
-    /// dependencies are clean
-    fn all_deps_clean(
+    // Schedule remembered dependencies, check if they are all clean
+    fn remembered_deps_clean(
         scheduler: &mut Scheduler,
         resolved: eval::ResolvedRef<'_>,
         tgt: &str,
@@ -542,29 +543,36 @@ impl Rule {
         // would have been the same, hence we assume the rule would
         // take the same path
         for layer in &c.dependencies {
-            let mut outstanding = Vec::new();
             // First schedule all dependencies
-            for target in layer {
-                scheduler.add(resolved, target)?;
-                outstanding.push(Target {
-                    module: target.module,
-                    record: target.record.clone(),
-                });
+            for dep in layer {
+                scheduler.schedule_target(resolved, &dep.target)?;
             }
             // Now demand them (splitting schedule/demand
             // anticipates parallel scheduler and works
             // just fine for the sequential one)
-            for target in outstanding {
-                let dep = target.record.with_ctx(resolved).to_string();
-                let res = scheduler.demand(resolved, target).without_span()?;
-                if !res.clean {
-                    tracing::info!("Dependency {dep} not clean, running {tgt}",);
-                    // Found a dirty dependency. We stop
-                    // querying dependencies and continue
-                    // building the rule. Dependencies
-                    // will be re-requested - but that's
-                    // fine, that will just use the stored
-                    // values
+            for dep in layer {
+                // let dep = target.record.with_ctx(resolved).to_string();
+                let res =
+                    scheduler.demand(resolved, &dep.target).without_span()?;
+
+                let trace_clean = match (&res.trace, &dep.trace) {
+                    // If the target does not produce a trace (e.g. tasks), we
+                    // consider it clean if it didn't run
+                    (None, None) => !res.ran,
+                    (Some(l), Some(r)) => l == r,
+                    (_, _) => false,
+                };
+
+                if !trace_clean {
+                    let dep_str = dep.target.with_ctx(resolved).to_string();
+                    tracing::info!(
+                        "Dependency {dep_str} not clean, running {tgt}",
+                    );
+                    // Found a dirty dependency. We stop querying dependencies,
+                    // since a changed dependency might change the path the
+                    // build takes after and continue by building the
+                    // rule. Dependencies will be re-requested - but that's
+                    // fine, it will use the cached results
                     return Ok(false);
                 }
             }
@@ -583,35 +591,35 @@ impl Rule {
 
         tracing::error_span!("target", target = tgt);
 
-        let before_trace = target_type
-            .trace
-            .trace(target, resolved, &scheduler.base_dir)
-            .without_span()?;
+        let before_trace =
+            target_type.trace.trace(target, resolved).without_span()?;
 
         let cached = scheduler.database.get(target).cloned();
 
         match cached {
             Some(c) => {
                 let trace_clean = match (&before_trace, &c.trace) {
-                    // No registered trace before and after is not
-                    // considered "clean"
+                    // Target type doesn't have traces (e.g. a task), we
+                    // consider this "clean", though dependency might force a
+                    // build anyway.
+                    (None, None) => true,
                     (Some(b), Some(c)) => b == c,
                     _ => false,
                 };
 
                 if trace_clean
-                    && Rule::all_deps_clean(scheduler, resolved, &tgt, &c)?
+                    && Rule::remembered_deps_clean(
+                        scheduler, resolved, &tgt, &c,
+                    )?
                 {
-                    blog!(
-                        info,
-                        target = tgt,
-                        "Target is up to date"
-                    );
+                    blog!(info, target = tgt, "Target is up to date");
 
                     return Ok(TargetResult {
+                        // Use remembered value
                         value: c.result,
-                        clean: true,
+                        trace: before_trace.clone(),
                         ran: false,
+                        clean: true,
                     });
                 };
             }
@@ -657,10 +665,8 @@ impl Rule {
 
         // TODO: Make use of fast trace
         // let fast_trace = target_type.trace.fast(resolved, &target).without_span()?;
-        let after_trace = target_type
-            .trace
-            .trace(&target, resolved, &scheduler.base_dir)
-            .without_span()?;
+        let after_trace =
+            target_type.trace.trace(&target, resolved).without_span()?;
 
         scheduler
             .database
@@ -690,8 +696,9 @@ impl Rule {
 
         Ok(TargetResult {
             value,
-            clean,
+            trace: after_trace,
             ran: true,
+            clean,
         })
     }
 }
@@ -781,6 +788,7 @@ enum TargetState {
     Requested,
     Running,
     Done(TargetResult),
+    Leaf(Option<Trace>),
     Error(Spanned<eval::Error>),
 }
 
@@ -852,36 +860,73 @@ impl Scheduler {
         self.next.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
     }
 
-    pub fn add(
+    pub fn leaf_resource(
+        &mut self,
+        resolved: eval::ResolvedRef<'_>,
+        target: &Target,
+    ) -> Result<(TargetTypeId, Option<Trace>), Spanned<eval::Error>> {
+        // Find the resource type the requests demands
+        let Some(target_type) =
+            resolved.target_types.find_by_record(&target.record)
+        else {
+            return Err(eval::Error::NotATargetType(
+                target.record.with_ctx(resolved).to_string(),
+            ))
+            .without_span();
+        };
+
+        // Check trace function
+        Ok((
+            target_type.id,
+            target_type.trace.trace(target, resolved).without_span()?,
+        ))
+    }
+
+    // After finding that the requested dependency is a declared
+    // target, we add it
+    pub fn schedule_target(
         &mut self,
         resolved: eval::ResolvedRef<'_>,
         target: &Target,
         // Resolved rule
-    ) -> Result<RuleId, Spanned<eval::Error>> {
-        let rule =
-            match resolved.rules.match_(resolved, &target).without_span()? {
-                Some(rule) => rule,
-                None => {
-                    todo!()
-                    // No rule matches requested resource
-                }
-            };
-        let old = self.requested.get(target);
-        match old {
+    ) -> Result<(), Spanned<eval::Error>> {
+        match self.requested.get(target) {
             None => {
                 tracing::trace!("New target {:?} requested", target);
-                self.requested.insert(
-                    target.clone(),
-                    RequestedTarget {
-                        kind: resolved[rule].kind,
-                        seq: self.next_seq(),
-                        state: TargetState::Requested,
-                    },
-                );
+                match resolved.rules.match_(resolved, &target).without_span()? {
+                    Some(rule) => {
+                        self.requested.insert(
+                            target.clone(),
+                            RequestedTarget {
+                                kind: resolved[rule].kind,
+                                seq: self.next_seq(),
+                                state: TargetState::Requested,
+                            },
+                        );
+                    }
+                    // No rule matches requested resource, treat it as leaf
+                    None => {
+                        let (target_type, trace) =
+                            self.leaf_resource(resolved, target)?;
+                        self.requested.insert(
+                            target.clone(),
+                            RequestedTarget {
+                                kind: target_type,
+                                seq: self.next_seq(),
+                                state: TargetState::Leaf(trace),
+                            },
+                        );
+                    }
+                };
+
                 Ok(())
             }
             // Target was already built
-            Some(s) => match s.state {
+            Some(s) => match &s.state {
+                TargetState::Leaf(_) => {
+                    tracing::trace!("Re-request leaf resource {:?}", target);
+                    Ok(())
+                }
                 TargetState::Done(_) => {
                     tracing::trace!("Target {:?} was already done", target);
                     Ok(())
@@ -916,8 +961,50 @@ impl Scheduler {
                 }
             },
         }?;
-        Ok(rule)
+        Ok(())
     }
+
+    // pub fn schedule(
+    //     &mut self,
+    //     resolved: eval::ResolvedRef<'_>,
+    //     request: &record::Record,
+    //     cwd: &Path,
+    //     // Resolved target
+    // ) -> Result<TargetId, Spanned<eval::Error>> {
+    //     match resolved.targets.match_(resolved, &request).without_span()? {
+    //         // Requested dependency is a declared target
+    //         Some(target) => self.schedule_target(resolved, request, target),
+    //         // Requested dependency is not declared, handle it as a
+    //         // leaf resource
+    //         None => {
+    //             // Find the resource type the requests demands
+    //             let Some((ttid, target_type)) =
+    //                 resolved.target_types.find_by_request(request.schema)
+    //             else {
+    //                 return Err(eval::Error::NotATargetType(
+    //                     request.with_ctx(resolved).to_string(),
+    //                 ))
+    //                 .without_span();
+    //             };
+
+    //             // Fetch the trace for the resource
+    //             let Some(trace) = target_type
+    //                 .trace
+    //                 .trace(resolved, request, cwd)
+    //                 .without_span()?
+    //             else {
+    //                 return Err(eval::Error::DependencyNotFound(
+    //                     request.with_ctx(resolved).to_string(),
+    //                 ))
+    //                 .without_span();
+    //             };
+
+    //             // TODO: Check leaf in database, write new value into database, if value has changed return unclean (?)
+    //             todo!()
+    //             // No target matches requested resource
+    //         }
+    //     }
+    // }
 
     fn find_result(
         &self,
@@ -931,6 +1018,13 @@ impl Scheduler {
             .state
         {
             TargetState::Done(v) => Ok(Some(v.clone())),
+            // TODO: Check if this makes sense
+            TargetState::Leaf(trace) => Ok(Some(TargetResult {
+                value: Value::Unit,
+                trace: trace.clone(),
+                ran: false,
+                clean: true,
+            })),
             TargetState::Error(_) => Err(eval::Error::DependencyError(
                 target.with_ctx(resolved).to_string(),
             )),
@@ -941,11 +1035,11 @@ impl Scheduler {
     fn run_one(
         &mut self,
         resolved: eval::ResolvedRef<'_>,
-        target: Target,
+        target: &Target,
     ) -> Result<TargetResult, eval::Error> {
         let rule =
             resolved.rules.match_(resolved, &target)?.ok_or_else(|| {
-                eval::Error::RuleNotFound(
+                eval::Error::DependencyNotFound(
                     target.with_ctx(resolved).to_string(),
                 )
             })?;
@@ -979,7 +1073,7 @@ impl Scheduler {
     pub fn demand(
         &mut self,
         resolved: eval::ResolvedRef<'_>,
-        target: Target,
+        target: &Target,
     ) -> Result<TargetResult, eval::Error> {
         tracing::trace!("Resource {:?} demanded", target);
         // Check if value is already present
@@ -1004,13 +1098,13 @@ impl Scheduler {
         targets: &[Target],
     ) -> Result<Vec<TargetReport>, Spanned<eval::Error>> {
         for r in targets {
-            let rule = self.add(resolved, r)?;
+            self.schedule_target(resolved, r)?;
         }
 
         let mut res = Vec::with_capacity(targets.len());
         for r in targets.into_iter() {
             let _ = self
-                .demand(resolved, r.clone())
+                .demand(resolved, r)
                 .without_span()
                 .map(|v| res.push(v.value));
         }
@@ -1018,21 +1112,28 @@ impl Scheduler {
         let mut report: Vec<TargetReport> = self
             .take()
             .into_iter()
-            .map(|(target, st)| TargetReport {
-                seq: st.seq,
-                target: target.with_ctx(resolved).to_string(),
-                result: match st.state {
-                    TargetState::Error(error) => ReportResult::Error { error },
+            .filter_map(|(target, st)| {
+                Some(TargetReport {
+                    seq: st.seq,
+                    target: target.with_ctx(resolved).to_string(),
+                    result: match st.state {
+                        TargetState::Error(error) => {
+                            ReportResult::Error { error }
+                        }
 
-                    // TODO: Check that this state can be reached and corresponds to a cancelled dependency
-                    TargetState::Requested => ReportResult::Cancelled,
-                    TargetState::Running => ReportResult::Cancelled,
-                    TargetState::Done(res) if res.ran => ReportResult::Success {
-                        clean: res.clean,
-                        value: res.value,
+                        // TODO: Check that this state can be reached and corresponds to a cancelled dependency
+                        TargetState::Leaf(_) => None?,
+                        TargetState::Requested => ReportResult::Cancelled,
+                        TargetState::Running => ReportResult::Cancelled,
+                        TargetState::Done(res) if res.ran => {
+                            ReportResult::Success {
+                                clean: res.clean,
+                                value: res.value,
+                            }
+                        }
+                        TargetState::Done(_res) => ReportResult::Skipped,
                     },
-                    TargetState::Done(_res) => ReportResult::Skipped,
-                },
+                })
             })
             .collect();
         report.sort_unstable_by_key(|r| r.seq);

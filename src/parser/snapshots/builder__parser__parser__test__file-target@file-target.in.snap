@@ -6,15 +6,15 @@ input_file: src/parser/test/parser/file-target.in
 Ok(
     Ast {
         decls: [
-            Target {
+            Rule {
                 args: LitArguments(
                     [],
                 ),
-                ident: File(
+                target: File(
                     FileIdent(
                         Spanned {
                             inner: "file",
-                            span: 7..13,
+                            span: 5..11,
                         },
                     ),
                 ),
