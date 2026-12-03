@@ -1,17 +1,20 @@
 use lasso::Rodeo;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Write;
 
 use crate::error::{self};
 use crate::model::eval::{self};
 use crate::model::parameters::Arguments;
 use crate::model::rule::{ModuleId, Target};
+use crate::model::value::display::DebugWith;
 use crate::model::value::{Ident, Record};
+use crate::util::OrNA;
 use crate::{
     model::{
         eval::{Resolved, ResolvedRef, Value},
         rule::{FastTrace, Trace},
-        value::record,
+        value::{display::WithDisplayCtxExt, record},
     },
     store,
 };
@@ -311,6 +314,23 @@ pub struct Dependency {
     pub result: Value,
 }
 
+impl Dependency {
+    fn pretty_print(
+        &self,
+        ctx: ResolvedRef,
+        mut f: impl Write,
+    ) -> Result<(), std::io::Error> {
+        write!(
+            f,
+            "     + {}  -  trace:{} ({})   -  val:`{}`\n",
+            self.target.with_ctx(ctx),
+            OrNA(&self.trace),
+            OrNA(&self.fast_trace),
+            self.result.with_ctx(ctx)
+        )
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct DatabaseEntry {
     pub target: Target,
@@ -322,6 +342,32 @@ pub struct DatabaseEntry {
     // earlier layers. Dependencies in the same layer are independent
     // and be handled in parallel
     pub dependencies: Vec<Vec<Dependency>>,
+}
+
+impl DatabaseEntry {
+    fn pretty_print(
+        &self,
+        ctx: ResolvedRef,
+        mut f: impl Write,
+    ) -> Result<(), std::io::Error> {
+        write!(
+            f,
+            "- {}\n   - trace: {}\n   - result: {}\n",
+            self.target.with_ctx(ctx),
+            OrNA(&self.trace),
+            self.result.with_ctx(ctx),
+        )?;
+        for group in self.dependencies.iter() {
+            if group.len() > 0 {
+                write!(f, "   +-+\n")?;
+                for dep in group.iter() {
+                    dep.pretty_print(ctx, &mut f)?;
+                }
+            }
+        }
+
+        Ok(())
+    }
 }
 
 pub struct Database {
@@ -452,5 +498,17 @@ impl Database {
 
     pub fn get(&self, target: &Target) -> Option<&DatabaseEntry> {
         self.entries.get(target)
+    }
+
+    pub fn dump(
+        &self,
+        ctx: ResolvedRef,
+        mut f: impl Write,
+    ) -> Result<(), std::io::Error> {
+        for entry in self.entries.values() {
+            entry.pretty_print(ctx, &mut f)?;
+            write!(f, "\n")?;
+        }
+        Ok(())
     }
 }

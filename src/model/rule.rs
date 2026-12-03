@@ -14,6 +14,7 @@ use crate::error::{self, Spanned, WithSpan};
 use crate::log::blog;
 use crate::model::eval::RecordId;
 use crate::model::value::{DisplayWith, WithDisplayCtxExt};
+use crate::util::OrNA;
 use database::{Database, DatabaseEntry};
 use lasso::Rodeo;
 use tracing;
@@ -34,6 +35,17 @@ pub enum Error {
 pub struct FastTrace {
     last_modified: Option<u64>, // Unix time, if available
     size: Option<u64>,          // In bytes, if available
+}
+
+impl std::fmt::Display for FastTrace {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "[tstamp:{} ;size:{}]",
+            OrNA(&self.last_modified),
+            OrNA(&self.size)
+        )
+    }
 }
 
 #[derive(

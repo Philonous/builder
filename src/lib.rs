@@ -16,6 +16,7 @@ pub mod model;
 pub mod parser;
 pub mod process;
 pub mod store;
+pub mod util;
 
 use clap::{Parser, Subcommand};
 use model::rule::database::Database;
@@ -328,7 +329,21 @@ pub fn main() {
                         }
                     }
                 } else {
-                    todo!()
+                    let src = Arc::from(read_file(&cli.file).as_str());
+                    let source = Source::from(Arc::clone(&src));
+
+                    let ast = parse(&src);
+                    let mut resolved = resolve(&src, ast, Default::default());
+                    let database = Database::load(
+                        cwd.join("build.db"),
+                        true,
+                        &mut resolved,
+                    )
+                    .unwrap()
+                    .unwrap();
+                    database
+                        .dump((&resolved).into(), std::io::stdout().lock())
+                        .unwrap();
                 }
             }
         },
