@@ -57,6 +57,10 @@ pub enum Error {
     AssertionFailed(String),
     #[error("Error while handling build database")]
     DatabaseError,
+    #[error("Target {0} did not produce a resource")]
+    TargetProducedNoResource(String),
+    #[error("Requred {0} does not exist")]
+    MissingLeaf(String),
 }
 
 #[derive(Debug, Clone, Default)]

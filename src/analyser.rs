@@ -1,4 +1,4 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use lasso::{Interner, Resolver, Rodeo};
 
@@ -6,7 +6,9 @@ use super::model::{eval, parameters, rule};
 use super::parser::parser;
 use crate::error::{self, AddErrors, Errors, Spanned, WithSpan};
 use crate::model::eval::{Functions, SlotState, Slots};
-use crate::model::rule::{ModuleId, TargetType, TargetTypeId, TargetTypes, Rules};
+use crate::model::rule::{
+    ModuleId, Rules, TargetType, TargetTypeId, TargetTypes,
+};
 use crate::model::value::{Ident, RecordPattern, RecordSchemas};
 use crate::parser::string::QuoteError;
 
@@ -659,7 +661,11 @@ impl<'a> parser::Decl<'a> {
         let mut errors: Errors<Error> = Errors::empty();
 
         let rule = match self {
-            parser::Decl::Rule { args, target, block } => match target {
+            parser::Decl::Rule {
+                args,
+                target,
+                block,
+            } => match target {
                 parser::TargetPattern::File(s) => {
                     let name = Ident(ctx.interner.get_or_intern_static("file"));
                     let (schema, _) =
@@ -750,7 +756,12 @@ impl<'a> parser::Decl<'a> {
                                 // We have collected all the data, now
                                 // we can resolve the rules block
                                 Some(args) => parser::Decl::resolve_rule(
-                                    ctx, target_type, type_id, outer, args, block,
+                                    ctx,
+                                    target_type,
+                                    type_id,
+                                    outer,
+                                    args,
+                                    block,
                                 )
                                 .add_errors(&mut errors)
                                 .unwrap_or_default(),
@@ -778,8 +789,10 @@ fn register_builtin_target_types(
     records: &mut RecordSchemas,
     target_types: &mut TargetTypes,
 ) -> Result<BuiltinTargetTypes, Error> {
-    let file = rule::register_target_type_file(interner, records, target_types)?;
-    let task = rule::register_target_type_task(interner, records, target_types)?;
+    let file =
+        rule::register_target_type_file(interner, records, target_types)?;
+    let task =
+        rule::register_target_type_task(interner, records, target_types)?;
     Ok(BuiltinTargetTypes { file, task })
 }
 
@@ -787,6 +800,7 @@ impl<'a> parser::Ast<'a> {
     pub fn resolve(
         self,
         module: ModuleId,
+        cwd: &Path,
     ) -> Result<eval::Resolved<Rodeo>, Errors<Error>> {
         let mut errors = Errors::empty();
 
@@ -833,7 +847,7 @@ impl<'a> parser::Ast<'a> {
             records,
             target_types,
             rules,
-            modules: rule::Modules::new(),
+            modules: rule::Modules::new(cwd.to_owned()),
         })
     }
 }

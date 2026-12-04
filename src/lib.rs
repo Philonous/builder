@@ -118,9 +118,19 @@ impl Cli {
             }
         }
     }
+
+    fn get_working_dir(&self) -> Result<PathBuf, std::io::Error> {
+        Ok(match &self.working_dir {
+            None => std::env::current_dir()?,
+            Some(working_dir) => {
+                let cwd = std::path::absolute(working_dir)?;
+                cwd
+            }
+        })
+    }
 }
 
-fn parse(src: &str) -> parser::parser::Ast<'_> {
+fn parse<'a>(src: &'a str) -> parser::parser::Ast<'a> {
     match parser::parser::parse_str(&src) {
         Ok(ast) => ast,
         Err(errs) => {
@@ -138,8 +148,9 @@ fn resolve<'a>(
     src: &'a str,
     ast: parser::parser::Ast<'a>,
     module: ModuleId,
+    cwd: &Path,
 ) -> Resolved<lasso::Rodeo> {
-    match ast.resolve(module) {
+    match ast.resolve(module, cwd) {
         Ok(decls) => decls,
         Err(error::Errors(errs)) => {
             for err in errs {
@@ -180,18 +191,17 @@ pub fn run(
 ) -> Result<Vec<model::rule::TargetReport>, error::Spanned<eval::Error>> {
     let request = request.as_ref();
     let ast = parse(&src);
-    let mut resolved = resolve(&src, ast, Default::default());
+    let mut resolved = resolve(&src, ast, Default::default(), cwd);
     let database = Database::load(cwd.join("build.db"), true, &mut resolved)
         .unwrap()
         .unwrap();
-    let modules = Modules::new();
     let resolved = Resolved {
         functions: resolved.functions,
         resolver: resolved.resolver.into_resolver(),
         records: resolved.records,
         target_types: resolved.target_types,
         rules: resolved.rules,
-        modules,
+        modules: resolved.modules,
     };
 
     let rule = match resolved.rules.find_by_target(&request) {
@@ -212,7 +222,7 @@ pub fn run(
     scheduler.demand_all(resolved_ref, &vec![target])
 }
 
-pub fn main() {
+pub fn run_main() -> Result<(), std::io::Error> {
     if std::io::stderr().is_terminal() && std::env::var_os("NO_COLOR").is_none()
     {
         yansi::enable();
@@ -221,6 +231,7 @@ pub fn main() {
     }
 
     let cli = Cli::parse();
+    let cwd = cli.get_working_dir()?;
     tracing_subscriber::fmt()
         .with_env_filter(
             EnvFilter::builder()
@@ -232,22 +243,12 @@ pub fn main() {
 
     match cli.command {
         Command::Check => {
-            let cwd = match cli.working_dir {
-                None => std::env::current_dir(),
-                Some(working_dir) => std::path::absolute(working_dir),
-            }
-            .expect("cwd");
             let src = Arc::new(read_file(&cli.file));
             let ast = parse(&src);
-            let _ = resolve(&src, ast, Default::default());
+            let _ = resolve(&src, ast, Default::default(), &cwd);
             println!("Source file {:?} checked without errors", &cli.file);
         }
         Command::Run { request } => {
-            let cwd = match cli.working_dir {
-                None => std::env::current_dir(),
-                Some(working_dir) => std::path::absolute(working_dir),
-            }
-            .expect("cwd");
             let src = Arc::from(read_file(&cli.file).as_str());
             let source = Source::from(Arc::clone(&src));
 
@@ -269,14 +270,9 @@ pub fn main() {
             };
         }
         Command::Targets => {
-            let cwd = match cli.working_dir {
-                None => std::env::current_dir(),
-                Some(working_dir) => std::path::absolute(working_dir),
-            }
-            .expect("cwd");
             let src = Arc::new(read_file(&cli.file));
             let ast = parse(&src);
-            let resolved = resolve(&src, ast, Default::default());
+            let resolved = resolve(&src, ast, Default::default(), &cwd);
             for name in resolved.rules.targets() {
                 println!("{:?}", name);
             }
@@ -302,22 +298,12 @@ pub fn main() {
 
             DebugCommand::DumpDecls => {
                 let src = Arc::new(read_file(&cli.file));
-                let cwd = match cli.working_dir {
-                    None => std::env::current_dir(),
-                    Some(working_dir) => std::path::absolute(working_dir),
-                }
-                .expect("cwd");
                 let ast = parse(&src);
-                let decls = resolve(&src, ast, Default::default());
+                let decls = resolve(&src, ast, Default::default(), &cwd);
                 println!("{:?}", decls)
             }
 
             DebugCommand::DumpDatabase(args) => {
-                let cwd = match cli.working_dir {
-                    None => std::env::current_dir(),
-                    Some(working_dir) => std::path::absolute(working_dir),
-                }
-                .expect("cwd");
                 if args.raw {
                     match Database::load_and_dump_raw(
                         cwd.join("build.db"),
@@ -333,7 +319,8 @@ pub fn main() {
                     let source = Source::from(Arc::clone(&src));
 
                     let ast = parse(&src);
-                    let mut resolved = resolve(&src, ast, Default::default());
+                    let mut resolved =
+                        resolve(&src, ast, Default::default(), &cwd);
                     let database = Database::load(
                         cwd.join("build.db"),
                         true,
@@ -347,5 +334,16 @@ pub fn main() {
                 }
             }
         },
+    }
+    Ok(())
+}
+
+pub fn main() {
+    match run_main() {
+        Ok(()) => (),
+        Err(e) => {
+            tracing::error!("Program failed with error: {}", e);
+            std::process::exit(1)
+        }
     }
 }

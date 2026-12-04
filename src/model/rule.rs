@@ -12,7 +12,7 @@ use super::value::Ident;
 use super::value::{RecordPattern, RecordSchemas, Value};
 use crate::error::{self, Spanned, WithSpan};
 use crate::log::blog;
-use crate::model::eval::RecordId;
+use crate::model::eval::{RecordId, ResolvedRef};
 use crate::model::value::{DisplayWith, WithDisplayCtxExt};
 use crate::util::OrNA;
 use database::{Database, DatabaseEntry};
@@ -72,11 +72,11 @@ pub enum TraceFun {
         fast: fn(
             &Target,
             eval::ResolvedRef<'_>,
-        ) -> Result<Option<FastTrace>, eval::Error>,
+        ) -> Result<TraceFunResult<FastTrace>, eval::Error>,
         trace: fn(
             &Target,
             eval::ResolvedRef<'_>,
-        ) -> Result<Option<Trace>, eval::Error>,
+        ) -> Result<TraceFunResult<Trace>, eval::Error>,
     },
 }
 
@@ -120,12 +120,32 @@ impl std::fmt::Debug for DisplFun {
     }
 }
 
+#[derive(Clone, Debug, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum TraceFunResult<T> {
+    /// Resource does not have a trace function
+    NoTrace,
+    /// Resource does not exist
+    DoesNotExist,
+    /// Found a trace
+    Trace(T),
+}
+
+impl<T> TraceFunResult<T> {
+    pub fn to_option(self) -> Option<T> {
+        match self {
+            TraceFunResult::NoTrace => None,
+            TraceFunResult::DoesNotExist => None,
+            TraceFunResult::Trace(t) => Some(t),
+        }
+    }
+}
+
 impl TraceFun {
     fn fast(
         &self,
         target: &Target,
         resolved: eval::ResolvedRef<'_>,
-    ) -> Result<Option<FastTrace>, eval::Error> {
+    ) -> Result<TraceFunResult<FastTrace>, eval::Error> {
         match self {
             TraceFun::Builtin { fast, .. } => fast(target, resolved),
         }
@@ -134,7 +154,7 @@ impl TraceFun {
         &self,
         target: &Target,
         resolved: eval::ResolvedRef<'_>,
-    ) -> Result<Option<Trace>, eval::Error> {
+    ) -> Result<TraceFunResult<Trace>, eval::Error> {
         match self {
             TraceFun::Builtin { trace, .. } => trace(target, resolved),
         }
@@ -144,8 +164,8 @@ impl TraceFun {
 impl Default for TraceFun {
     fn default() -> Self {
         TraceFun::Builtin {
-            fast: |_, _| Ok(None),
-            trace: |_, _| Ok(None),
+            fast: |_, _| Ok(TraceFunResult::NoTrace),
+            trace: |_, _| Ok(TraceFunResult::NoTrace),
         }
     }
 }
@@ -182,11 +202,11 @@ impl DisplayWith for Module {
 pub struct Modules(Vec<Module>);
 
 impl Modules {
-    pub fn new() -> Self {
+    pub fn new(basedir: PathBuf) -> Self {
         // Instantiate with root module as default
         Modules(vec![Module {
             name: Vec::with_capacity(0),
-            workdir: PathBuf::from("."),
+            workdir: basedir,
         }])
     }
     pub fn find(&self, name: &[Ident]) -> Option<ModuleId> {
@@ -250,6 +270,11 @@ impl TargetType {
             },
             module: ModuleId(0),
         })
+    }
+
+    /// Name of this target type (e.g. for debug displ.ay)
+    pub fn display_name<'a>(&self, ctx: &'a ResolvedRef<'_>) -> &'a str {
+        &ctx[ctx[self.schema].name]
     }
 }
 
@@ -325,12 +350,12 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
         let meta = match std::fs::metadata(path) {
             Ok(meta) => meta,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None)
+                return Ok(TraceFunResult::DoesNotExist)
             }
             Err(e) => Err(e)?,
         };
 
-        Ok(Some(FastTrace {
+        Ok(TraceFunResult::Trace(FastTrace {
             size: Some(meta.len()),
             last_modified: Some(
                 meta.modified()?
@@ -354,7 +379,7 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
         let file = match std::fs::File::open(&path) {
             Ok(file) => file,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
-                return Ok(None)
+                return Ok(TraceFunResult::DoesNotExist)
             }
             Err(e) => Err(e)?,
         };
@@ -362,12 +387,8 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
             &std::fs::File,
             false,
         >(&file, &rapidhash::v3::DEFAULT_RAPID_SECRETS)?;
-        tracing::debug!(
-            "trace fun hashed file {}: {:X}",
-            path.to_string_lossy(),
-            hash
-        );
-        Ok(Some(Trace { hash }))
+        tracing::debug!("traced file {}: {:X}", path.to_string_lossy(), hash);
+        Ok(TraceFunResult::Trace(Trace { hash }))
     },
 };
 
@@ -438,8 +459,8 @@ pub fn register_target_type_task(
         0,
         // Tasks don't have traces
         TraceFun::Builtin {
-            fast: |_, _| Ok(None),
-            trace: |_, _| Ok(None),
+            fast: |_, _| Ok(TraceFunResult::NoTrace),
+            trace: |_, _| Ok(TraceFunResult::NoTrace),
         },
         TASK_DISPL_FUN,
     )
@@ -572,6 +593,8 @@ impl Rule {
                     // consider it clean if it didn't run
                     (None, None) => !res.ran,
                     (Some(l), Some(r)) => l == r,
+                    // Missing traces (DoesNoTexist) are always
+                    // considered misses
                     (_, _) => false,
                 };
 
@@ -614,8 +637,10 @@ impl Rule {
                     // Target type doesn't have traces (e.g. a task), we
                     // consider this "clean", though dependency might force a
                     // build anyway.
-                    (None, None) => true,
-                    (Some(b), Some(c)) => b == c,
+                    (TraceFunResult::NoTrace, None) => true,
+                    (TraceFunResult::Trace(b), Some(c)) => b == c,
+                    // Missing resource (DoesNotExist) is always
+                    // considered a miss
                     _ => false,
                 };
 
@@ -629,7 +654,7 @@ impl Rule {
                     return Ok(TargetResult {
                         // Use remembered value
                         value: c.result,
-                        trace: before_trace.clone(),
+                        trace: before_trace.clone().to_option(),
                         ran: false,
                         clean: true,
                     });
@@ -678,8 +703,16 @@ impl Rule {
         // TODO: Make use of fast trace
         // let fast_trace = target_type.trace.fast(resolved, &target).without_span()?;
         let after_trace =
-            target_type.trace.trace(&target, resolved).without_span()?;
-
+            match target_type.trace.trace(&target, resolved).without_span()? {
+                TraceFunResult::NoTrace => None,
+                TraceFunResult::DoesNotExist => {
+                    let tgt = target.with_ctx(resolved).to_string();
+                    blog!(error, "Target {} did not produce a resource", tgt);
+                    return Err(eval::Error::TargetProducedNoResource(tgt))
+                        .without_span();
+                }
+                TraceFunResult::Trace(t) => Some(t),
+            };
         scheduler
             .database
             .add(
@@ -699,7 +732,7 @@ impl Rule {
             .map(|trace| tracing::info!("Target finished, trace: {}", trace));
 
         let clean = match (&before_trace, &after_trace) {
-            (Some(b), Some(a)) if b == a => {
+            (TraceFunResult::Trace(b), Some(a)) if b == a => {
                 blog!(info, target = tgt, "Target is unchanged");
                 true
             }
@@ -878,20 +911,43 @@ impl Scheduler {
         target: &Target,
     ) -> Result<(TargetTypeId, Option<Trace>), Spanned<eval::Error>> {
         // Find the resource type the requests demands
-        let Some(target_type) =
-            resolved.target_types.find_by_record(&target.record)
-        else {
+        let Some(target_type) = ({
+            let tt = resolved.target_types.find_by_record(&target.record);
+            tracing::debug!(
+                "Leaf resource {} is of target type \"{}\"",
+                target.with_ctx(resolved),
+                tt.map_or("None", |x| x.display_name(&resolved))
+            );
+            tt
+        }) else {
             return Err(eval::Error::NotATargetType(
                 target.record.with_ctx(resolved).to_string(),
             ))
             .without_span();
         };
 
+        let trace =
+            match target_type.trace.trace(target, resolved).without_span()? {
+                TraceFunResult::NoTrace => None,
+                TraceFunResult::DoesNotExist => {
+                    let tgt = target.with_ctx(resolved).to_string();
+                    blog!(
+                        error,
+                        "{} {} does not exist but is required",
+                        target_type.display_name(&resolved),
+                        tgt
+                    );
+                    return Err(eval::Error::MissingLeaf(format!(
+                        "{} {}",
+                        target_type.display_name(&resolved),
+                        tgt
+                    )))
+                    .without_span();
+                }
+                TraceFunResult::Trace(t) => Some(t),
+            };
         // Check trace function
-        Ok((
-            target_type.id,
-            target_type.trace.trace(target, resolved).without_span()?,
-        ))
+        Ok((target_type.id, trace))
     }
 
     // After finding that the requested dependency is a declared
