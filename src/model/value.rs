@@ -104,6 +104,20 @@ impl Value {
         }
     }
 
+    pub fn expect_int(
+        &self,
+        resolved: ResolvedRef<'_>,
+    ) -> Result<i64, eval::Error> {
+        match self {
+            Self::Int(i) => Ok(*i),
+            _ => Err(eval::Error::TypeError {
+                expected: Type::Int,
+                found: self.type_of(),
+                display_value: self.with_ctx(resolved).to_string(),
+            }),
+        }
+    }
+
     pub fn expect_record(
         &self,
         resolved: ResolvedRef<'_>,

@@ -1,0 +1,8 @@
+rule ./in.txt {
+  write_file("in.txt", "this is the input");
+}
+
+rule ./out.txt {
+  need(./in.txt);
+  write_file("out.txt", read_file("in.txt"));
+}

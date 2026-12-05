@@ -1,6 +1,8 @@
+use std::io::Read;
 use std::io::Write;
 use std::path::Path;
 use std::path::PathBuf;
+use std::string::FromUtf8Error;
 use std::sync::Arc;
 
 use lasso::Resolver;
@@ -61,6 +63,10 @@ pub enum Error {
     TargetProducedNoResource(String),
     #[error("Requred {0} does not exist")]
     MissingLeaf(String),
+    #[error("Resource {0} is too large to be read")]
+    TooLarge(String),
+    #[error("{0}")]
+    Utf8(#[from] FromUtf8Error),
 }
 
 #[derive(Debug, Clone, Default)]
@@ -859,11 +865,80 @@ pub fn builtin_fun_write_file(interner: &mut Rodeo) -> Fun {
     }
 }
 
+// Read contents of path as a string, max 128kB
+pub fn builtin_fun_read_file(interner: &mut Rodeo) -> Fun {
+    let write_file = interner.get_or_intern("read_file");
+    let path = interner.get_or_intern("path");
+    let max_size = interner.get_or_intern("max_len");
+    Fun {
+        name: Ident(write_file),
+        parameters: parameters::Parameters(vec![
+            (
+                Ident(path),
+                parameters::Parameter {
+                    default: None,
+                    span: None,
+                },
+            ),
+            (
+                Ident(path),
+                parameters::Parameter {
+                    default: Some(Value::Int(128 * 1024)),
+                    span: None,
+                },
+            ),
+        ]),
+
+        barrier: true,
+        body: FunBody::Builtin(|ctx, args| match args {
+            [path, max_size] => {
+                let path = path.force(ctx)?;
+                let path = path.expect_string(ctx.resolved)?;
+                let real_path = ctx.workdir().join(path);
+                let max_size = max_size.force(ctx)?.expect_int(ctx.resolved)?;
+
+                tracing::debug!(
+                    "builting read_file: Reading from path {}",
+                    real_path.to_str().unwrap_or("Can't display path")
+                );
+                let file = std::fs::File::open(&real_path)?;
+                if file.metadata()?.len() > max_size as u64 {
+                    Err(Error::TooLarge(
+                        real_path
+                            .to_str()
+                            .unwrap_or("<can't print path>")
+                            .to_owned(),
+                    ))?
+                }
+                let mut buf: Vec<u8> = Vec::new();
+                file.take(max_size as u64 + 1).read_to_end(&mut buf)?;
+
+                if buf.len() > max_size as usize {
+                    Err(Error::TooLarge(
+                        real_path
+                            .to_str()
+                            .unwrap_or("<can't print path>")
+                            .to_owned(),
+                    ))?
+                }
+
+                Ok(Value::String(String::from_utf8(buf)?))
+            }
+            // Analyser has checked that number of arguments is correct,
+            // so this is unreachable
+            _ => unreachable!(
+                "builtin fun_write_read: invalid number of arguments"
+            ),
+        }),
+    }
+}
+
 pub fn builtin_functions(interner: &mut Rodeo) -> Functions {
     Functions(vec![
         builtin_fun_print(interner),
         builtin_fun_print_debug(interner),
         builtin_fun_assert_equal(interner),
         builtin_fun_write_file(interner),
+        builtin_fun_read_file(interner),
     ])
 }

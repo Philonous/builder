@@ -113,7 +113,7 @@ fn rerun_on_dep_changed() {
         r#"
 rule ./1 {
   need(./dep);
-  write_file("1", "test");
+  `cp -f dep 1`;
 }
     "#,
     );
@@ -129,38 +129,41 @@ rule ./1 {
     // Target should be rebuilt
     let r2 = p.run("1");
     r2.assert_ok();
+    assert_eq!(p.read("1"), "toodeloo");
 
     assert_eq!(r2.status("./1"), Status::Ok);
 }
 
-// #[test]
-// fn transitive_dependency() {
-//     // Create temporary directory
-//     let p = Project::new(
-//         r#"
-// rule file("1") {
-//   need(file("dep"));
-//   `cp dep 1`
-// }
+#[test]
+fn transitive_dependency() {
+    // Create temporary directory
+    let p = Project::new(
+        r#"
+rule ./1 {
+  need(./dep);
+  `cp dep 1`
+}
 
-// rule file("2") {
-//   need(file("1"));
-//   `cp 1 2`
-// }
-//     "#,
-//     );
+rule ./2 {
+  need(./1);
+  `cp 1 2`
+}
+    "#,
+    );
 
-//     p.write("dep", "v1");
+    p.write("dep", "v1");
 
-//     let r1 = p.run("1");
-//     r1.assert_ok();
+    let r1 = p.run("2");
+    r1.assert_ok();
+    assert_eq!(p.read("2"), "v1");
 
-//     // Modify file to trigger rebuild
-//     p.write("dep", "toodeloo");
+    // Modify file to trigger rebuild
+    p.write("dep", "toodeloo");
 
-//     // Target should be rebuilt
-//     let r2 = p.run("1");
-//     r2.assert_ok();
+    // Target should be rebuilt
+    let r2 = p.run("2");
+    r2.assert_ok();
+    assert_eq!(p.read("2"), "toodeloo");
 
-//     assert_eq!(r2.status("./2"), Status::Ok);
-// }
+    assert_eq!(r2.status("./2"), Status::Ok);
+}
