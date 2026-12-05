@@ -167,3 +167,55 @@ rule ./2 {
 
     assert_eq!(r2.status("./2"), Status::Ok);
 }
+
+// Check that a target runs even when one of its dependencies has
+// already been rebuilt previously via another dependency chain
+#[test]
+fn shared_dependency() {
+    // Create temporary directory
+    let p = Project::new(
+        r#"
+rule ./1 {
+  need(./dep);
+  `cp -f dep 1`
+}
+
+rule ./2l {
+  need(./1);
+  `cp -f 1 2l`
+}
+
+rule ./2r {
+  need(./1);
+  `cp -f 1 2r`
+}
+    "#,
+    );
+
+    p.write("dep", "v1");
+
+    let r1l = p.run("2l");
+    r1l.assert_ok();
+    assert_eq!(p.read("2l"), "v1");
+
+    let r1r = p.run("2r");
+    r1r.assert_ok();
+    assert_eq!(p.read("2r"), "v1");
+
+    // Modify file to trigger rebuild
+    p.write("dep", "toodeloo");
+
+    // Requesting the left dependency rebuilds 1
+    let r2l = p.run("2l");
+    r2l.assert_ok();
+    assert_eq!(p.read("2l"), "toodeloo");
+
+    // 1 is now already rebuilt, but 2r should still see that it has
+    // changed
+    let r2r = p.run("2r");
+    r2r.assert_ok();
+    assert_eq!(p.read("2r"), "toodeloo");
+
+    // Check that 2r actually ran and wasn't skipped
+    assert_eq!(r2r.status("./2r"), Status::Ok);
+}
