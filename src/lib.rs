@@ -26,7 +26,7 @@ use tracing_subscriber::EnvFilter;
 use crate::{
     error::Errors,
     model::{
-        eval::{self, Resolved, ResolvedRef},
+        eval::{self, Lookup, Resolved, ResolvedRef},
         rule::{ModuleId, Modules},
         value::WithDisplayCtxExt,
     },
@@ -211,8 +211,8 @@ pub fn run(
             std::process::exit(1)
         }
     };
-    let target_type = &resolved[rule.kind];
     let resolved_ref = ResolvedRef::from(&resolved);
+    let target_type = resolved_ref.get(rule.kind);
     let target = target_type
         .target_from_name(resolved_ref, &request)
         .expect("construct target from name");

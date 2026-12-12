@@ -4,7 +4,7 @@ pub mod serialize;
 
 use std::fmt;
 
-use super::eval::{self, Resolved, ResolvedRef};
+use super::eval::{self, Lookup, Resolved, ResolvedRef};
 pub use display::{DisplayWith, WithDisplayCtxExt};
 use lasso::Spur;
 pub use record::{Record, RecordPattern, RecordSchema, RecordSchemas};
@@ -30,7 +30,7 @@ impl DisplayWith for Ident {
         f: &mut fmt::Formatter<'_>,
         ctx: ResolvedRef<'_>,
     ) -> fmt::Result {
-        write!(f, "{}", &ctx[*self])
+        write!(f, "{}", ctx.get(*self))
     }
 }
 

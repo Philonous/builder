@@ -12,7 +12,7 @@ use super::value::Ident;
 use super::value::{RecordPattern, RecordSchemas, Value};
 use crate::error::{self, Spanned, WithSpan};
 use crate::log::blog;
-use crate::model::eval::{RecordId, ResolvedRef};
+use crate::model::eval::{Lookup, RecordId, ResolvedRef};
 use crate::model::value::{DisplayWith, WithDisplayCtxExt};
 use crate::util::OrNA;
 use database::{Database, DatabaseEntry};
@@ -192,7 +192,7 @@ impl DisplayWith for Module {
         resolved: eval::ResolvedRef<'_>,
     ) -> std::fmt::Result {
         for i in self.name.iter() {
-            write!(f, "{}:", &resolved[*i])?;
+            write!(f, "{}:", resolved.get(*i))?;
         }
         Ok(())
     }
@@ -253,7 +253,7 @@ impl TargetType {
         resolved: eval::ResolvedRef<'_>,
         name: &str,
     ) -> Option<Target> {
-        let schema = &resolved[self.schema];
+        let schema = resolved.get(self.schema);
         let mut values = Vec::with_capacity(schema.fields.0.len());
         for (ix, (_ident, param)) in schema.fields.0.iter().enumerate() {
             let v = if self.name_is == ix {
@@ -274,7 +274,7 @@ impl TargetType {
 
     /// Name of this target type (e.g. for debug displ.ay)
     pub fn display_name<'a>(&self, ctx: &'a ResolvedRef<'_>) -> &'a str {
-        &ctx[ctx[self.schema].name]
+        ctx.get(ctx.get(self.schema).name)
     }
 }
 
@@ -341,7 +341,7 @@ impl TargetTypes {
 
 const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
     fast: |target, resolved| {
-        let module = &resolved[target.module];
+        let module = resolved.get(target.module);
         let rec = &target.record;
         let base_dir = &module.workdir;
         let path = base_dir
@@ -367,7 +367,7 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
         }))
     },
     trace: |target, resolved| {
-        let module = &resolved[target.module];
+        let module = resolved.get(target.module);
         let rec = &target.record;
         let base_dir = &module.workdir;
         let path = base_dir
@@ -394,7 +394,7 @@ const FILE_TRACE_FUN: TraceFun = TraceFun::Builtin {
 
 const FILE_DISPL_FUN: DisplFun = DisplFun::Builtin {
     fmt: |target, resolved, f| {
-        let module = &resolved[target.module];
+        let module = resolved.get(target.module);
         if module.name.len() > 0 {
             write!(f, "{}:", module.with_ctx(resolved))?;
         }
@@ -428,7 +428,7 @@ pub fn register_target_type_file(
 
 const TASK_DISPL_FUN: DisplFun = DisplFun::Builtin {
     fmt: |target, resolved, f| {
-        let module = &resolved[target.module];
+        let module = resolved.get(target.module);
         write!(
             f,
             "{}:{}",
@@ -621,7 +621,7 @@ impl Rule {
         scheduler: &mut Scheduler,
         target: &Target,
     ) -> Result<TargetResult, error::Spanned<eval::Error>> {
-        let target_type = &resolved[self.kind];
+        let target_type = resolved.get(self.kind);
         let tgt = target.with_ctx(resolved).to_string();
 
         tracing::error_span!("target", target = tgt);
@@ -869,7 +869,7 @@ impl DisplayWith for Target {
             write!(
                 f,
                 "{}:{}",
-                resolved[self.module].with_ctx(resolved),
+                resolved.get(self.module).with_ctx(resolved),
                 self.record.with_ctx(resolved)
             )
         }
@@ -966,7 +966,7 @@ impl Scheduler {
                         self.requested.insert(
                             target.clone(),
                             RequestedTarget {
-                                kind: resolved[rule].kind,
+                                kind: resolved.get(rule).kind,
                                 seq: self.next_seq(),
                                 state: TargetState::Requested,
                             },
@@ -1113,7 +1113,7 @@ impl Scheduler {
             })?;
         (*self.requested.get_mut(&target).expect("run_one")).state =
             TargetState::Running;
-        match resolved[rule].run(resolved, self, &target) {
+        match resolved.get(rule).run(resolved, self, &target) {
             Ok(res) => {
                 (*self
                     .requested

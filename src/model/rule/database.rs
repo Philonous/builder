@@ -4,7 +4,7 @@ use std::collections::HashMap;
 use std::io::Write;
 
 use crate::error::{self};
-use crate::model::eval::{self};
+use crate::model::eval::{self, Lookup};
 use crate::model::parameters::Arguments;
 use crate::model::rule::{ModuleId, Target};
 use crate::model::value::display::DebugWith;
@@ -134,15 +134,15 @@ impl SerializedRecord {
 
     fn from_resolved(r: &Record, resolved: ResolvedRef<'_>) -> Self {
         Self {
-            name: resolved[resolved[r.schema].name].to_owned(),
-            values: resolved[r.schema]
+            name: resolved.get(resolved.get(r.schema).name).to_owned(),
+            values: resolved.get(r.schema)
                 .fields
                 .0
                 .iter()
                 .zip(r.values.iter())
                 .map(|((name, _), v)| {
                     (
-                        resolved[*name].to_owned(),
+                        resolved.get(*name).to_owned(),
                         SerializedValue::from_resolved(v, resolved),
                     )
                 })
@@ -202,10 +202,10 @@ impl SerializedModule {
 
     fn from_resolved(mid: ModuleId, resolved: ResolvedRef<'_>) -> Self {
         Self(
-            resolved[mid]
+            resolved.get(mid)
                 .name
                 .iter()
-                .map(|name| resolved[*name].to_owned())
+                .map(|name| resolved.get(*name).to_owned())
                 .collect(),
         )
     }

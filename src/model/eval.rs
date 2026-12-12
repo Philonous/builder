@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::string::FromUtf8Error;
 use std::sync::Arc;
 
-use lasso::Resolver;
 use lasso::Rodeo;
 use lasso::RodeoResolver;
 
@@ -257,7 +256,7 @@ impl Expr {
                 Value::Unit.into()
             }
             ExprKind::FunApp { fun, args } => {
-                let fun = &(ctx.resolved.clone())[*fun];
+                let fun = ctx.resolved.get(*fun);
                 // Functions with observable effects need outstanding
                 // targets to be flushed before they can run
                 if fun.barrier {
@@ -418,54 +417,6 @@ impl<'a, R: lasso::Resolver> Into<DisplayCtx<'a>> for &'a Resolved<R> {
     }
 }
 
-impl<'a, T> std::ops::Index<FunId> for Resolved<T> {
-    type Output = Fun;
-
-    fn index(&self, index: FunId) -> &Self::Output {
-        &self.functions[index]
-    }
-}
-
-impl<'a, T> std::ops::Index<ModuleId> for Resolved<T> {
-    type Output = Module;
-
-    fn index(&self, index: ModuleId) -> &Self::Output {
-        &self.modules[index]
-    }
-}
-
-impl<'a, T> std::ops::Index<RecordId> for Resolved<T> {
-    type Output = RecordSchema;
-
-    fn index(&self, index: RecordId) -> &Self::Output {
-        &self.records[index]
-    }
-}
-
-impl<'a, T> std::ops::Index<TargetTypeId> for Resolved<T> {
-    type Output = TargetType;
-
-    fn index(&self, index: TargetTypeId) -> &Self::Output {
-        &self.target_types[index]
-    }
-}
-
-impl<'a, T> std::ops::Index<RuleId> for Resolved<T> {
-    type Output = Rule;
-
-    fn index(&self, index: RuleId) -> &Self::Output {
-        &self.rules[index]
-    }
-}
-
-impl<'a, T: Resolver> std::ops::Index<Ident> for Resolved<T> {
-    type Output = str;
-
-    fn index(&self, index: Ident) -> &Self::Output {
-        &self.resolver.resolve(&index.0)
-    }
-}
-
 // Reference to a `Resolved` that is polymorphic in the interner
 #[derive(Clone, Copy)]
 pub struct ResolvedRef<'a> {
@@ -496,51 +447,60 @@ impl<'a> Into<DisplayCtx<'a>> for ResolvedRef<'a> {
     }
 }
 
-impl<'a> std::ops::Index<FunId> for ResolvedRef<'a> {
+// This trait intentionally takes the structure to look up from as a value which
+// avoids lifetime issues. ResolvedRef - the main target - is Copy, so this is
+// "free"
+pub trait Lookup<'a, I> {
+    type Output: ?Sized + 'a;
+
+    fn get(self, id: I) -> &'a Self::Output;
+}
+
+impl<'a> Lookup<'a, FunId> for ResolvedRef<'a> {
     type Output = Fun;
 
-    fn index(&self, index: FunId) -> &Self::Output {
-        &self.functions[index]
+    fn get(self, id: FunId) -> &'a Self::Output {
+        &self.functions[id]
     }
 }
 
-impl<'a> std::ops::Index<ModuleId> for ResolvedRef<'a> {
+impl<'a> Lookup<'a, ModuleId> for ResolvedRef<'a> {
     type Output = Module;
 
-    fn index(&self, index: ModuleId) -> &Self::Output {
-        &self.modules[index]
+    fn get(self, id: ModuleId) -> &'a Self::Output {
+        &self.modules[id]
     }
 }
 
-impl<'a> std::ops::Index<RecordId> for ResolvedRef<'a> {
+impl<'a> Lookup<'a, RecordId> for ResolvedRef<'a> {
     type Output = RecordSchema;
 
-    fn index(&self, index: RecordId) -> &Self::Output {
-        &self.records[index]
+    fn get(self, id: RecordId) -> &'a Self::Output {
+        &self.records[id]
     }
 }
 
-impl<'a> std::ops::Index<TargetTypeId> for ResolvedRef<'a> {
+impl<'a> Lookup<'a, TargetTypeId> for ResolvedRef<'a> {
     type Output = TargetType;
 
-    fn index(&self, index: TargetTypeId) -> &Self::Output {
-        &self.target_types[index]
+    fn get(self, id: TargetTypeId) -> &'a Self::Output {
+        &self.target_types[id]
     }
 }
 
-impl<'a> std::ops::Index<RuleId> for ResolvedRef<'a> {
+impl<'a> Lookup<'a, RuleId> for ResolvedRef<'a> {
     type Output = Rule;
 
-    fn index(&self, index: RuleId) -> &Self::Output {
-        &self.rules[index]
+    fn get(self, id: RuleId) -> &'a Self::Output {
+        &self.rules[id]
     }
 }
 
-impl<'a> std::ops::Index<Ident> for ResolvedRef<'a> {
+impl<'a> Lookup<'a, Ident> for ResolvedRef<'a> {
     type Output = str;
 
-    fn index(&self, index: Ident) -> &Self::Output {
-        &self.resolver.resolve(&index.0)
+    fn get(self, id: Ident) -> &'a Self::Output {
+        self.resolver.resolve(&id.0)
     }
 }
 
@@ -597,7 +557,7 @@ impl<'a> EvalContext<'a> {
     pub fn workdir(&self) -> PathBuf {
         self.scheduler
             .base_dir
-            .join(&self.resolved[self.module].workdir)
+            .join(&self.resolved.get(self.module).workdir)
     }
 
     pub fn demand(

@@ -2,7 +2,7 @@ use std::fmt::Display;
 
 use lasso::Rodeo;
 
-use crate::model::eval::{RecordId, Resolved, ResolvedRef};
+use crate::model::eval::{Lookup, RecordId, Resolved, ResolvedRef};
 use crate::model::value::display::WithDisplayCtxExt as _;
 use crate::model::value::DisplayWith;
 
@@ -87,7 +87,7 @@ impl DisplayWith for Record {
         f: &mut std::fmt::Formatter<'_>,
         resolved: ResolvedRef<'a>,
     ) -> std::fmt::Result {
-        let schema = &resolved[self.schema];
+        let schema = resolved.get(self.schema);
         schema.name.with_ctx(resolved).fmt(f)?;
         write!(f, "(")?;
         let mut it = schema.fields.0.iter().zip(self.values.iter());
