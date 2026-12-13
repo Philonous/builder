@@ -82,7 +82,7 @@ impl Project {
 
     pub fn write(&self, path: &str, contents: &str) {
         std::fs::write(self.dir.as_ref().join(path), contents)
-            .expect("write buildfile");
+            .expect("write file");
     }
 
     pub fn read(&self, path: &str) -> String {

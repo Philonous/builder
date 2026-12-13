@@ -215,6 +215,7 @@ impl HashNode for ExprKind {
 
             ExprKind::FunApp { fun, args } => {
                 h.node("fun_app");
+                // Once there a custom functions, the hash of the function needs to be added here
                 h.append_to_hash(h.ctx.get(*fun).name);
                 h.append_to_hash(args);
             }

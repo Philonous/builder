@@ -120,9 +120,13 @@ impl HashNode for Pattern {
                 h.node("literal");
                 h.append_to_hash(value);
             }
-            Pattern::Bind(ident) => {
+            Pattern::Bind(_) => {
                 h.node("bind");
-                h.append_to_hash(ident)
+                // We do not hash the variable name here because after analysis,
+                // variables are referenced by slot index (akin to De Bruijn
+                // indices), not name. Hashing the name would mean renaming the
+                // bound variable (alpha conversion) is considered a semantic
+                // change
             }
             Pattern::Wildcard => {
                 h.node("wildcard");

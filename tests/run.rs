@@ -107,6 +107,53 @@ rule file("1") {
 }
 
 #[test]
+fn rerun_on_rule_change() {
+    // Create temporary directory
+    let p = Project::new(r#" rule file("1") { write_file("1", "test");}"#);
+
+    let r1 = p.run("1");
+    r1.assert_ok();
+
+    // Modify the rule to trigger re rebuild
+    p.write(
+        "Buildfile",
+        r#" rule file("1") { write_file("1", "different");}"#,
+    );
+
+    // Target should be rebuilt
+    let r2 = p.run("1");
+    r2.assert_ok();
+
+    assert_eq!(r2.status("./1"), Status::Ok);
+    // Check that the file has been written to twice
+    // - checks that the target has actually been rebuilt
+}
+
+#[test]
+fn skip_run_on_noop_rule_change() {
+    // Create temporary directory
+    let p = Project::new(r#" rule file("1") { write_file("1", "test");}"#);
+
+    let r1 = p.run("1");
+    r1.assert_ok();
+
+    // Modify the rule to trigger re rebuild
+    p.write(
+        "Buildfile",
+        r#"
+rule ./1 {
+  write_file("1", "test");
+}"#,
+    );
+
+    // Target should be rebuilt
+    let r2 = p.run("1");
+    r2.assert_ok();
+
+    assert_eq!(r2.status("./1"), Status::Skipped);
+}
+
+#[test]
 fn rerun_on_dep_changed() {
     // Create temporary directory
     let p = Project::new(

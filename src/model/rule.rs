@@ -1345,4 +1345,21 @@ rule ./1 {
             h(r#"rule file(path="1"){need(file(path="dep"));`ls -al`}"#),
         );
     }
+
+    #[test]
+    /// Renaming a bound variable in a record pattern should not change the index
+    fn rule_hash_parameter_rename() {
+        assert_eq!(
+            h(r#"rule file(path=a) { "{a}" }"#),
+            h(r#"rule file(path=b) { "{b}" }"#),
+        );
+    }
+    #[test]
+    /// Renaming a bound variable in a let should not change the hash
+    fn rule_hash_let_rename() {
+        assert_eq!(
+            h(r#"rule ./1 { let a = true; "{a}" }"#),
+            h(r#"rule ./1 { let b = true; "{b}" }"#),
+        );
+    }
 }
