@@ -164,7 +164,7 @@ pub enum StringToken<'a> {
     // #[regex(r#"[^ `\"$\t\r\n\f]+"#, |lex| lex.slice())]
     #[regex(r#"((?&char)|(?&escape))+"#, |lex| Quoted{delim: '"', raw: lex.slice()})]
     LitPart(Quoted<'a>),
-    #[regex(r#"\{[[:space:]]*[a-zA-Z][a-zA-Z/_-]+[[:space:]]*\}"#, |lex| splice_name(lex.slice()))]
+    #[regex(r#"\{[[:space:]]*[a-zA-Z][a-zA-Z/_-]*[[:space:]]*\}"#, |lex| splice_name(lex.slice()))]
     SpliceIdent(&'a str),
     #[token(r#"""#)]
     StringEnd,
