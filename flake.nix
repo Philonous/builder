@@ -14,15 +14,17 @@
       let
         pkgs = nixpkgs.legacyPackages.${system};
 
-        deps = [ pkgs.rustc
-                 pkgs.cargo
-                 pkgs.cargo-insta
+        deps = [
+          pkgs.rustc
+          pkgs.cargo
+          pkgs.cargo-insta
 
-                 pkgs.go-task
-                 pkgs.rust-analyzer
-                 pkgs.gdb
-                 pkgs.rustfmt
-               ] ;
+          pkgs.go-task
+          pkgs.rust-analyzer
+          pkgs.gdb
+          pkgs.rustfmt
+
+        ];
 
       in
       {

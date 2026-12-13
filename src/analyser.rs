@@ -7,9 +7,10 @@ use super::parser::parser;
 use crate::error::{self, AddErrors, Errors, Spanned, WithSpan};
 use crate::model::eval::{Functions, SlotState, Slots};
 use crate::model::rule::{
-    ModuleId, Rules, TargetType, TargetTypeId, TargetTypes,
+    ModuleId, Rules, TargetType, TargetTypeId, TargetTypes, Trace,
 };
 use crate::model::value::{Ident, RecordPattern, RecordSchemas};
+use crate::nodehasher::{HashNode, NodeHasher};
 use crate::parser::string::QuoteError;
 
 #[derive(Debug, thiserror::Error)]
@@ -165,6 +166,7 @@ pub struct Ctx<'fs> {
     pub functions: &'fs Functions,
     pub records: &'fs RecordSchemas,
     pub target_types: &'fs TargetTypes,
+    pub modules: &'fs rule::Modules,
     pub module: ModuleId,
     pub builtins: Builtins,
     // todo: constants
@@ -640,7 +642,7 @@ impl<'a> parser::Decl<'a> {
             schema: kind.schema,
             patterns: parameters,
         };
-        let rule = rule::Rule {
+        let mut rule = rule::Rule {
             kind: type_id,
             target,
             pattern,
@@ -648,8 +650,23 @@ impl<'a> parser::Decl<'a> {
             slots,
             matchers,
             module: ctx.module,
+            // To be filled in below
+            hash: 0,
         };
 
+        // Ad-hoc ResolvedRef to calculate the hash
+        let rref = eval::ResolvedRef {
+            functions: &ctx.functions,
+            resolver: &ctx.interner,
+            records: &ctx.records,
+            target_types: &ctx.target_types,
+            rules: &Default::default(),
+            modules: &ctx.modules,
+        };
+
+        let mut nh = NodeHasher::new(rref);
+        rule.hash_node(&mut nh);
+        rule.hash = nh.finish();
         errors.ok(rule)
     }
 
@@ -805,6 +822,7 @@ impl<'a> parser::Ast<'a> {
         let mut errors = Errors::empty();
 
         let mut interner = Rodeo::new();
+        let modules = rule::Modules::new(cwd.to_owned());
         let functions = eval::builtin_functions(&mut interner);
         let mut target_types = Default::default();
         let mut records = Default::default();
@@ -825,6 +843,7 @@ impl<'a> parser::Ast<'a> {
             records: &records,
             target_types: &target_types,
             module,
+            modules: &modules,
             builtins: Builtins {
                 target_types: builtin_target_types,
             },
@@ -847,7 +866,7 @@ impl<'a> parser::Ast<'a> {
             records,
             target_types,
             rules,
-            modules: rule::Modules::new(cwd.to_owned()),
+            modules,
         })
     }
 }

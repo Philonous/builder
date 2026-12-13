@@ -13,6 +13,7 @@ pub mod common;
 pub mod error;
 pub mod log;
 pub mod model;
+pub mod nodehasher;
 pub mod parser;
 pub mod process;
 pub mod store;
@@ -71,6 +72,9 @@ enum Command {
     },
     /// List available targets
     Targets,
+
+    /// List available targets
+    Rules,
 
     /// Debug commands
     Debug(DebugArgs),
@@ -275,6 +279,16 @@ pub fn run_main() -> Result<(), std::io::Error> {
             let resolved = resolve(&src, ast, Default::default(), &cwd);
             for name in resolved.rules.targets() {
                 println!("{:?}", name);
+            }
+        }
+
+        Command::Rules => {
+            let src = Arc::new(read_file(&cli.file));
+            let ast = parse(&src);
+            let resolved = resolve(&src, ast, Default::default(), &cwd);
+            for rule in resolved.rules.0.iter() {
+                println!("{}", rule.pattern.with_ctx(&resolved));
+                println!("  hash: {}", rule.hash)
             }
         }
 

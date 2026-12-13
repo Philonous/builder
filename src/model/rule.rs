@@ -14,6 +14,7 @@ use crate::error::{self, Spanned, WithSpan};
 use crate::log::blog;
 use crate::model::eval::{Lookup, RecordId, ResolvedRef};
 use crate::model::value::{DisplayWith, WithDisplayCtxExt};
+use crate::nodehasher::{HashNode, NodeHasher};
 use crate::util::OrNA;
 use database::{Database, DatabaseEntry};
 use lasso::Rodeo;
@@ -49,10 +50,19 @@ impl std::fmt::Display for FastTrace {
 }
 
 #[derive(
-    Debug, PartialOrd, Ord, PartialEq, Eq, Serialize, Deserialize, Hash, Clone,
+    Debug,
+    PartialOrd,
+    Ord,
+    PartialEq,
+    Eq,
+    Serialize,
+    Deserialize,
+    Hash,
+    Clone,
+    Default,
 )]
 pub struct Trace {
-    hash: u64,
+    pub hash: u64,
 }
 
 impl std::fmt::Display for Trace {
@@ -481,6 +491,17 @@ pub struct Rule {
     pub matchers: Vec<usize>,
     pub block: eval::Block,
     pub module: ModuleId,
+    pub hash: u64,
+}
+
+impl HashNode for Rule {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("rule");
+        h.append_to_hash(h.ctx.get(h.ctx.get(self.kind).schema));
+        h.append_to_hash(&self.pattern);
+        h.append_to_hash(&self.block);
+        h.append_to_hash(&h.ctx.get(self.module).name);
+    }
 }
 
 // List of independent dependencies (each group can be run in parallel)
@@ -532,13 +553,14 @@ impl Rule {
                 outstanding: &mut outstanding,
                 module: self.module,
             };
-            // Fill in variables with record elements
+            // Fill in rule parameters with argument record elements,
             let mut slots = self.slots.clone();
             for (to, from) in self.matchers.iter().enumerate() {
                 slots.0[to].value = eval::SlotState::Value(
                     target.record.values[*from].clone().into(),
                 );
             }
+            // Run the rule block
             let res = {
                 let mut scope = ctx.enter(slots);
                 // tracing::trace!("Starting build");
@@ -631,6 +653,9 @@ impl Rule {
 
         let cached = scheduler.database.get(target).cloned();
 
+        // Check cached traces and dependencies to decide if the target needs to
+        // be built
+        // `return`s out of the function if no build is necessary
         match cached {
             Some(c) => {
                 let trace_clean = match (&before_trace, &c.trace) {
@@ -643,12 +668,17 @@ impl Rule {
                     // considered a miss
                     _ => false,
                 };
-
-                if trace_clean
+                // Check that the rule hasn't changed - changing the rule always
+                // requires a rebuild
+                let rule_unchanged = self.hash == c.rule_hash;
+                if rule_unchanged
+                    && trace_clean
                     && Rule::remembered_deps_clean(
                         scheduler, resolved, &tgt, &c,
                     )?
                 {
+                    // Check has decided that target doesn't need to be
+                    // built. Leaving function
                     blog!(info, target = tgt, "Target is up to date");
 
                     return Ok(TargetResult {
@@ -663,6 +693,8 @@ impl Rule {
             // Nothing cached, continue
             _ => {}
         };
+        // Check has decided that the target needs to be built
+
         blog!(info, target = tgt, "Starting");
         let (value, dependencies) =
             match self.execute(resolved, scheduler, target) {
@@ -720,6 +752,7 @@ impl Rule {
                     target: target.clone(),
                     fast_trace: None, // TODO
                     trace: after_trace.clone(),
+                    rule_hash: self.hash,
                     result: value.clone(),
                     dependencies: dependencies.0,
                 },
@@ -749,7 +782,7 @@ impl Rule {
 }
 
 #[derive(Default, Debug)]
-pub struct Rules(Vec<Rule>);
+pub struct Rules(pub Vec<Rule>);
 
 #[derive(Default, Hash, Debug, PartialEq, Eq, Clone, Copy)]
 pub struct RuleId(usize);
@@ -1266,5 +1299,50 @@ impl TargetReport {
             }
         }
         eprintln!("")
+    }
+}
+
+#[cfg(test)]
+mod test {
+    use super::*;
+    use crate::{parse, resolve};
+
+    impl Rule {
+        pub fn parsed_one(s: &str) -> Self {
+            let ast = parse(s);
+            match <[Rule; 1]>::try_from(
+                resolve(s, ast, Default::default(), &PathBuf::from("."))
+                    .rules
+                    .0,
+            ) {
+                Ok([rule]) => rule,
+                Err(rules) => panic!("Found {} rules, expected 1", rules.len()),
+            }
+        }
+    }
+
+    fn h(s: &str) -> u64 {
+        Rule::parsed_one(s).hash
+    }
+
+    #[test]
+    /// Changing the rule should lead to different hashes
+    fn rule_change_changes_hash() {
+        assert_ne!(h(r#"rule ./1 {`ls`}"#), h(r#"rule ./1 {`ls -l`}"#))
+    }
+
+    #[test]
+    /// Test that whitespaces and some kinds of syntax sugar don't affect the
+    /// hash
+    fn rule_hash_no_semantic_change() {
+        assert_eq!(
+            h(r#"
+rule ./1 {
+  need( ./dep );
+  `ls -al`
+}
+"#),
+            h(r#"rule file(path="1"){need(file(path="dep"));`ls -al`}"#),
+        );
     }
 }

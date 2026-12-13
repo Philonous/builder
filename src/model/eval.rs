@@ -1,9 +1,7 @@
 use std::io::Read;
 use std::io::Write;
-use std::path::Path;
 use std::path::PathBuf;
 use std::string::FromUtf8Error;
-use std::sync::Arc;
 
 use lasso::Rodeo;
 use lasso::RodeoResolver;
@@ -21,8 +19,9 @@ use crate::model::rule::{
     TargetTypeId, TargetTypes,
 };
 use crate::model::value::display::{DisplayCtx, WithDisplayCtxExt};
-use crate::model::value::record;
 use crate::model::value::{Ident, Record, RecordSchema, RecordSchemas};
+use crate::nodehasher::HashNode;
+use crate::nodehasher::NodeHasher;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -74,6 +73,14 @@ pub struct Var {
     pub nesting: usize,
     // Variable slot in the context
     pub slot: usize,
+}
+
+impl HashNode for Var {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("variable");
+        h.append_to_hash(self.nesting);
+        h.append_to_hash(self.slot);
+    }
 }
 
 #[derive(Clone)]
@@ -140,6 +147,22 @@ pub enum StringPart {
     Lit(String),
 }
 
+impl HashNode for StringPart {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("string_part");
+        match self {
+            StringPart::Splice { var, span: _ } => {
+                h.node("splice");
+                h.append_to_hash(var);
+            }
+            StringPart::Lit(v) => {
+                h.node("lit");
+                h.append_to_hash(v);
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord)]
 pub struct FunId(pub usize);
 
@@ -172,11 +195,61 @@ pub enum ExprKind {
     Unit,
 }
 
+impl HashNode for ExprKind {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("expr_kind");
+        match self {
+            ExprKind::Lit(value) => {
+                h.node("lit");
+                h.append_to_hash(value);
+            }
+            ExprKind::String(string_parts) => {
+                h.node("string");
+                h.append_to_hash(string_parts);
+            }
+
+            ExprKind::Var(var) => {
+                h.node("var");
+                h.append_to_hash(var);
+            }
+
+            ExprKind::FunApp { fun, args } => {
+                h.node("fun_app");
+                h.append_to_hash(h.ctx.get(*fun).name);
+                h.append_to_hash(args);
+            }
+            ExprKind::Need { request } => {
+                h.node("need");
+                h.append_to_hash(&**request);
+            }
+            ExprKind::Record { schema, fields } => {
+                h.node("record");
+                h.append_to_hash(h.ctx.get(*schema));
+                h.append_to_hash(fields);
+            }
+            ExprKind::Command { executable, args } => {
+                h.node("command");
+                h.append_to_hash(&**executable);
+                h.append_to_hash(args);
+            }
+            ExprKind::Unit => {
+                h.node("unit");
+            }
+        }
+    }
+}
+
 // Expression with metadata
 #[derive(Debug, Clone, Default)]
 pub struct Expr {
     pub kind: ExprKind,
     pub span: Option<error::Span>,
+}
+
+impl HashNode for Expr {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.append_to_hash(&self.kind)
+    }
 }
 
 impl<'a> From<Value> for Expr {
@@ -336,6 +409,23 @@ pub enum Statement {
     },
 }
 
+impl HashNode for Statement {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("statement");
+        match self {
+            Statement::Expr(expr) => {
+                h.node("expr");
+                h.append_to_hash(expr);
+            }
+            Statement::Let { var, expr, span } => {
+                h.node("let");
+                h.append_to_hash(var);
+                h.append_to_hash(expr);
+            }
+        }
+    }
+}
+
 impl Statement {
     fn run<'a>(
         &self,
@@ -377,6 +467,14 @@ pub struct Block {
     pub statements: Vec<Statement>,
     pub returns_last_value: bool,
     pub slots: Slots,
+}
+
+impl HashNode for Block {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("block");
+        h.append_to_hash(&self.statements);
+        h.append_to_hash(self.returns_last_value);
+    }
 }
 
 impl<'a> Block {

@@ -1,6 +1,10 @@
 //! Handling of parameters and arguments
-use crate::error::{self, AddErrors, Errors, Span, Spanned, WithSpan};
-use std::{cmp::Ordering, collections::HashSet};
+use crate::{
+    error::{self, AddErrors, Errors, Span, Spanned, WithSpan},
+    model::{eval::ResolvedRef, value::DisplayWith},
+    nodehasher::{HashNode, NodeHasher},
+};
+use std::{cmp::Ordering, collections::HashSet, fmt};
 use thiserror;
 
 use super::value::{Ident, Value};
@@ -13,6 +17,13 @@ pub struct Parameter {
 
 #[derive(Debug, Default, Clone)]
 pub struct Parameters(pub Vec<(Ident, Parameter)>);
+
+impl HashNode for Parameters {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("parameters");
+        h.append_iter_to_hash(self.0.iter().map(|(param, _)| param));
+    }
+}
 
 pub struct ParametersBuilder<'a, I> {
     interner: &'a mut I,
@@ -87,10 +98,63 @@ impl Pattern {
     }
 }
 
+impl DisplayWith for Pattern {
+    fn fmt<'a>(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        resolved: ResolvedRef<'a>,
+    ) -> fmt::Result {
+        match self {
+            Pattern::Literal(value) => value.fmt(f, resolved),
+            Pattern::Bind(ident) => ident.fmt(f, resolved),
+            Pattern::Wildcard => write!(f, "_"),
+        }
+    }
+}
+
+impl HashNode for Pattern {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("pattern");
+        match self {
+            Pattern::Literal(value) => {
+                h.node("literal");
+                h.append_to_hash(value);
+            }
+            Pattern::Bind(ident) => {
+                h.node("bind");
+                h.append_to_hash(ident)
+            }
+            Pattern::Wildcard => {
+                h.node("wildcard");
+            }
+        }
+    }
+}
+
 pub type PatternArguments<'a> = Arguments<Pattern>;
 
 #[derive(Debug, Default)]
 pub struct Patterns(pub Vec<Pattern>);
+
+impl DisplayWith for Patterns {
+    fn fmt<'a>(
+        &self,
+        f: &mut fmt::Formatter<'_>,
+        resolved: ResolvedRef<'a>,
+    ) -> fmt::Result {
+        write!(f, "(")?;
+        let mut iter = self.0.iter();
+        if let Some(p) = iter.next() {
+            p.fmt(f, resolved);
+        }
+        for p in iter {
+            write!(f, ", ")?;
+            p.fmt(f, resolved)?;
+        }
+        write!(f, "")?;
+        Ok(())
+    }
+}
 
 impl<'a> Patterns {
     pub fn matches(&self, vals: &Vec<Value>) -> bool {

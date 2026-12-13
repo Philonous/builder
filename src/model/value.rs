@@ -5,6 +5,7 @@ pub mod serialize;
 use std::fmt;
 
 use super::eval::{self, Lookup, Resolved, ResolvedRef};
+use crate::nodehasher::{HashNode, NodeHasher};
 pub use display::{DisplayWith, WithDisplayCtxExt};
 use lasso::Spur;
 pub use record::{Record, RecordPattern, RecordSchema, RecordSchemas};
@@ -63,6 +64,31 @@ pub enum Value {
     Record(Record),
     Int(i64),
     Bool(bool),
+}
+
+impl HashNode for Value {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("value");
+        match self {
+            Value::Unit => h.node("unit"),
+            Value::String(s) => {
+                h.node("string");
+                h.append_to_hash(s);
+            }
+            Value::Record(record) => {
+                h.node("record");
+                h.append_to_hash(record);
+            }
+            Value::Int(i) => {
+                h.node("int");
+                h.append_to_hash(i);
+            }
+            Value::Bool(b) => {
+                h.node("bool");
+                h.append_to_hash(b);
+            }
+        }
+    }
 }
 
 impl Value {

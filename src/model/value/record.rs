@@ -5,6 +5,7 @@ use lasso::Rodeo;
 use crate::model::eval::{Lookup, RecordId, Resolved, ResolvedRef};
 use crate::model::value::display::WithDisplayCtxExt as _;
 use crate::model::value::DisplayWith;
+use crate::nodehasher::{HashNode, NodeHasher};
 
 use super::super::parameters::{Parameters, Patterns};
 use super::Ident;
@@ -20,6 +21,14 @@ pub enum Error {
 pub struct RecordSchema {
     pub name: Ident,
     pub fields: Parameters,
+}
+
+impl HashNode for RecordSchema {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("record_schema");
+        h.append_to_hash(self.name);
+        h.append_to_hash(&self.fields);
+    }
 }
 
 #[derive(Debug, Default, Clone)]
@@ -69,9 +78,43 @@ pub struct RecordPattern {
     pub patterns: Patterns,
 }
 
+impl DisplayWith for RecordPattern {
+    fn fmt<'a>(
+        &self,
+        f: &mut std::fmt::Formatter<'_>,
+        resolved: ResolvedRef<'a>,
+    ) -> std::fmt::Result {
+        let record = resolved.get(self.schema);
+        record.name.fmt(f, resolved);
+        write!(f, "(");
+        let mut iter = record.fields.0.iter().zip(self.patterns.0.iter());
+        if let Some(((param, _), (pat))) = iter.next() {
+            param.fmt(f, resolved)?;
+            write!(f, " = ")?;
+            pat.fmt(f, resolved)?;
+        }
+        for ((param, _), (pat)) in iter {
+            write!(f, ", ")?;
+            param.fmt(f, resolved)?;
+            write!(f, " = ")?;
+            pat.fmt(f, resolved)?;
+        }
+        write!(f, ")")?;
+        Ok(())
+    }
+}
+
 impl RecordPattern {
     pub fn matches(&self, record: &Record) -> bool {
         self.schema == record.schema && self.patterns.matches(&record.values)
+    }
+}
+
+impl HashNode for RecordPattern {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("record_pattern");
+        h.append_to_hash(h.ctx.get(self.schema));
+        h.append_to_hash(&self.patterns.0);
     }
 }
 
@@ -79,6 +122,14 @@ impl RecordPattern {
 pub struct Record {
     pub schema: RecordId,
     pub values: Vec<Value>,
+}
+
+impl HashNode for Record {
+    fn hash_node(&self, h: &mut NodeHasher) {
+        h.node("record");
+        h.append_to_hash(&h.ctx.get(self.schema));
+        h.append_to_hash(&self.values);
+    }
 }
 
 impl DisplayWith for Record {

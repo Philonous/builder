@@ -7,7 +7,6 @@ use crate::error::{self};
 use crate::model::eval::{self, Lookup};
 use crate::model::parameters::Arguments;
 use crate::model::rule::{ModuleId, Target};
-use crate::model::value::display::DebugWith;
 use crate::model::value::{Ident, Record};
 use crate::util::OrNA;
 use crate::{
@@ -135,7 +134,8 @@ impl SerializedRecord {
     fn from_resolved(r: &Record, resolved: ResolvedRef<'_>) -> Self {
         Self {
             name: resolved.get(resolved.get(r.schema).name).to_owned(),
-            values: resolved.get(r.schema)
+            values: resolved
+                .get(r.schema)
                 .fields
                 .0
                 .iter()
@@ -202,7 +202,8 @@ impl SerializedModule {
 
     fn from_resolved(mid: ModuleId, resolved: ResolvedRef<'_>) -> Self {
         Self(
-            resolved.get(mid)
+            resolved
+                .get(mid)
                 .name
                 .iter()
                 .map(|name| resolved.get(*name).to_owned())
@@ -246,6 +247,7 @@ pub struct SerializedDatabaseEntry {
     pub target: SerializedRecord,
     pub fast_trace: Option<FastTrace>,
     pub trace: Option<Trace>,
+    pub rule_hash: u64,
     pub result: SerializedValue,
     pub dependencies: Vec<Vec<SerializedDependency>>,
 }
@@ -262,6 +264,7 @@ impl SerializedDatabaseEntry {
             },
             fast_trace: self.fast_trace,
             trace: self.trace,
+            rule_hash: self.rule_hash,
             result: self.result.resolve(resolver)?,
             dependencies: self
                 .dependencies
@@ -288,6 +291,7 @@ impl SerializedDatabaseEntry {
             ),
             fast_trace: dbe.fast_trace.clone(),
             trace: dbe.trace.clone(),
+            rule_hash: dbe.rule_hash,
             result: SerializedValue::from_resolved(&dbe.result, resolved),
             dependencies: dbe
                 .dependencies
@@ -336,6 +340,7 @@ pub struct DatabaseEntry {
     pub target: Target,
     pub fast_trace: Option<FastTrace>,
     pub trace: Option<Trace>,
+    pub rule_hash: u64,
     pub result: Value,
     // Layers of dependencies. Dependencies are in a layers where
     // dependencies in later laters may depend on dependencies in

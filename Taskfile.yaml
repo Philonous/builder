@@ -15,3 +15,7 @@ tasks:
   test:
     cmds:
       - cargo test
+
+  sync-laptop:
+    cmds:
+      - rsync -a ./ blackbird:/home/phil/projects/builds
