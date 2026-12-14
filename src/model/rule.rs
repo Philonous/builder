@@ -592,11 +592,11 @@ impl Rule {
         tgt: &str,
         c: &DatabaseEntry,
     ) -> Result<bool, error::Spanned<eval::Error>> {
-        // We can process dependencies within each layer in parallel,
-        // because there are no data dependencies between them. If the
-        // layer is clean, we continue to the next layer - the output
-        // would have been the same, hence we assume the rule would
-        // take the same path
+        // We can process dependencies within each layer in parallel, because
+        // there are no data dependencies between them. If the layer is clean,
+        // we continue to the next layer - the output would have been the same,
+        // hence we assume the rule would take the same path (we assume that
+        // build rules are deterministic up to semantic equivalence)
         for layer in &c.dependencies {
             // First schedule all dependencies
             for dep in layer {
@@ -612,7 +612,7 @@ impl Rule {
 
                 let trace_clean = match (&res.trace, &dep.trace) {
                     // If the target does not produce a trace (e.g. tasks), we
-                    // consider it clean if it didn't run
+                    // consider its trace clean if it didn't run
                     (None, None) => !res.ran,
                     (Some(l), Some(r)) => l == r,
                     // Missing traces (DoesNoTexist) are always
@@ -620,7 +620,8 @@ impl Rule {
                     (_, _) => false,
                 };
 
-                if !trace_clean {
+                // Also check that the return value matches
+                if !(trace_clean && res.value == dep.result) {
                     let dep_str = dep.target.with_ctx(resolved).to_string();
                     tracing::info!(
                         "Dependency {dep_str} not clean, running {tgt}",
