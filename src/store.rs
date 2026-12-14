@@ -1,9 +1,8 @@
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::{ErrorKind, Read, Seek, Write};
+use std::path::{Path, PathBuf};
+
 use parking_lot::Mutex;
-use std::{
-    fs::{File, OpenOptions, TryLockError},
-    io::{ErrorKind, Read, Seek, Write},
-    path::{Path, PathBuf},
-};
 
 type Result<T> = std::result::Result<T, std::io::Error>;
 
@@ -225,8 +224,9 @@ impl Iterator for Store {
 
 #[cfg(test)]
 mod test {
-    use super::*;
     use tempfile::TempDir;
+
+    use super::*;
 
     static EXAMPLE: &[&[u8]] = &[&[1, 2, 3], &[], &[99]];
 

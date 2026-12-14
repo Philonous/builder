@@ -8,7 +8,11 @@ pub struct SerializeCtx<'a> {
 }
 
 pub trait SerializeWith {
-    fn serialize_with<S>(&self, ctx: &SerializeCtx<'_>, serializer: S) -> Result<S::Ok, S::Error>
+    fn serialize_with<S>(
+        &self,
+        ctx: &SerializeCtx<'_>,
+        serializer: S,
+    ) -> Result<S::Ok, S::Error>
     where
         S: Serializer;
 }

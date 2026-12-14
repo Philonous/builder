@@ -1,4 +1,4 @@
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use lasso::{Interner, Resolver, Rodeo};
 
@@ -7,7 +7,7 @@ use super::parser::parser;
 use crate::error::{self, AddErrors, Errors, Spanned, WithSpan};
 use crate::model::eval::{Functions, SlotState, Slots};
 use crate::model::rule::{
-    ModuleId, Rules, TargetType, TargetTypeId, TargetTypes, Trace,
+    ModuleId, Rules, TargetType, TargetTypeId, TargetTypes,
 };
 use crate::model::value::{Ident, RecordPattern, RecordSchemas};
 use crate::nodehasher::{HashNode, NodeHasher};

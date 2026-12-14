@@ -4,11 +4,12 @@ pub mod serialize;
 
 use std::fmt;
 
-use super::eval::{self, Lookup, Resolved, ResolvedRef};
-use crate::nodehasher::{HashNode, NodeHasher};
 pub use display::{DisplayWith, WithDisplayCtxExt};
 use lasso::Spur;
 pub use record::{Record, RecordPattern, RecordSchema, RecordSchemas};
+
+use super::eval::{self, Lookup, ResolvedRef};
+use crate::nodehasher::{HashNode, NodeHasher};
 
 #[derive(Eq, Hash, PartialEq, Debug, Clone, Copy)]
 pub struct Ident(pub Spur);

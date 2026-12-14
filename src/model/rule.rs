@@ -1,24 +1,22 @@
-use serde::{Deserialize, Serialize};
 use std::cmp::Ordering;
 use std::collections::HashMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::AtomicU32;
+
+use lasso::Rodeo;
+use serde::{Deserialize, Serialize};
 use yansi::Paint as _;
 
+use self::database::{Database, DatabaseEntry};
 use super::eval;
 use super::parameters::{Parameter, Parameters};
-use super::value::record;
-use super::value::Ident;
-use super::value::{RecordPattern, RecordSchemas, Value};
+use super::value::{record, Ident, RecordPattern, RecordSchemas, Value};
 use crate::error::{self, Spanned, WithSpan};
 use crate::log::blog;
 use crate::model::eval::{Lookup, RecordId, ResolvedRef};
 use crate::model::value::{DisplayWith, WithDisplayCtxExt};
 use crate::nodehasher::{HashNode, NodeHasher};
 use crate::util::OrNA;
-use database::{Database, DatabaseEntry};
-use lasso::Rodeo;
-use tracing;
 
 pub mod database;
 
@@ -1274,15 +1272,15 @@ pub struct TargetReport {
 impl TargetReport {
     pub fn pprint(&self, sources: impl ariadne::Cache<()>) {
         // Status colour
-        let (color) = match &self.result {
-            ReportResult::Success { .. } => (yansi::Color::Green),
-            ReportResult::Skipped => (yansi::Color::White),
-            ReportResult::Cancelled => (yansi::Color::Yellow),
-            ReportResult::Error { .. } => (yansi::Color::Red),
+        let color = match &self.result {
+            ReportResult::Success { .. } => yansi::Color::Green,
+            ReportResult::Skipped => yansi::Color::White,
+            ReportResult::Cancelled => yansi::Color::Yellow,
+            ReportResult::Error { .. } => yansi::Color::Red,
         };
         eprint!("[{}] ", self.target.paint(yansi::Color::BrightBlue));
         match &self.result {
-            ReportResult::Success { clean, value } => {
+            ReportResult::Success { clean, .. } => {
                 eprint!("{}", "completed".paint(color));
                 if *clean {
                     eprint!(" (no changes)")

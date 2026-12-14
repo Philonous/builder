@@ -1,5 +1,5 @@
-use chumsky::input::Stream;
-use chumsky::{input::ValueInput, prelude::*};
+use chumsky::input::{Stream, ValueInput};
+use chumsky::prelude::*;
 
 use super::lexer::{
     command, normal, string, CommandToken, NormalToken, StringToken, Token,
@@ -500,7 +500,11 @@ impl<'tok> Decl<'tok> {
         let rule = rule_header
             .then(TargetPattern::parse())
             .then(Block::parse())
-            .map(|((args, target), block)| Self::Rule { args, target, block });
+            .map(|((args, target), block)| Self::Rule {
+                args,
+                target,
+                block,
+            });
 
         rule
     }
@@ -564,8 +568,6 @@ where
 
 #[cfg(test)]
 mod test {
-
-    use insta;
     use std::fs;
 
     #[test]

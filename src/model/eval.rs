@@ -1,27 +1,20 @@
-use std::io::Read;
-use std::io::Write;
+use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::string::FromUtf8Error;
 
-use lasso::Rodeo;
-use lasso::RodeoResolver;
+use lasso::{Rodeo, RodeoResolver};
 
-use super::command;
-use super::parameters;
 pub use super::value::{Type, Value};
+use super::{command, parameters};
 use crate::error;
 use crate::error::WithSpan;
-use crate::model::rule::database;
-use crate::model::rule::Target;
-use crate::model::rule::TargetResult;
 use crate::model::rule::{
-    self, Module, ModuleId, Modules, Rule, RuleId, Rules, TargetType,
-    TargetTypeId, TargetTypes,
+    self, database, Module, ModuleId, Modules, Rule, RuleId, Rules, Target,
+    TargetResult, TargetType, TargetTypeId, TargetTypes,
 };
 use crate::model::value::display::{DisplayCtx, WithDisplayCtxExt};
 use crate::model::value::{Ident, Record, RecordSchema, RecordSchemas};
-use crate::nodehasher::HashNode;
-use crate::nodehasher::NodeHasher;
+use crate::nodehasher::{HashNode, NodeHasher};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -357,8 +350,7 @@ impl Expr {
                     module: ctx.module,
                 };
 
-                let rule =
-                    ctx.scheduler.schedule_target(ctx.resolved, &target)?;
+                ctx.scheduler.schedule_target(ctx.resolved, &target)?;
                 ctx.outstanding.push(target.clone());
                 Deferrable::Deferred {
                     target: target.clone(),
@@ -418,7 +410,7 @@ impl HashNode for Statement {
                 h.node("expr");
                 h.append_to_hash(expr);
             }
-            Statement::Let { var, expr, span } => {
+            Statement::Let { var, expr, .. } => {
                 h.node("let");
                 h.append_to_hash(var);
                 h.append_to_hash(expr);
@@ -940,7 +932,7 @@ pub fn builtin_fun_read_file(interner: &mut Rodeo) -> Fun {
                 },
             ),
             (
-                Ident(path),
+                Ident(max_size),
                 parameters::Parameter {
                     default: Some(Value::Int(128 * 1024)),
                     span: None,

@@ -1,13 +1,13 @@
 //! Handling of parameters and arguments
-use crate::{
-    error::{self, AddErrors, Errors, Span, Spanned, WithSpan},
-    model::{eval::ResolvedRef, value::DisplayWith},
-    nodehasher::{HashNode, NodeHasher},
-};
-use std::{cmp::Ordering, collections::HashSet, fmt};
-use thiserror;
+use std::cmp::Ordering;
+use std::collections::HashSet;
+use std::fmt;
 
 use super::value::{Ident, Value};
+use crate::error::{self, AddErrors, Errors, Span, Spanned, WithSpan};
+use crate::model::eval::ResolvedRef;
+use crate::model::value::DisplayWith;
+use crate::nodehasher::{HashNode, NodeHasher};
 
 #[derive(Debug, PartialEq, Clone)]
 pub struct Parameter {
@@ -149,7 +149,7 @@ impl DisplayWith for Patterns {
         write!(f, "(")?;
         let mut iter = self.0.iter();
         if let Some(p) = iter.next() {
-            p.fmt(f, resolved);
+            p.fmt(f, resolved)?;
         }
         for p in iter {
             write!(f, ", ")?;

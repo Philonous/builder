@@ -2,12 +2,17 @@
   description = "Experimental build system";
   inputs.nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
   inputs.flake-utils.url = "github:numtide/flake-utils";
+  inputs.fenix = {
+    url = "github:nix-community/fenix";
+    inputs.nixpkgs.follows = "nixpkgs";
+  };
 
   outputs =
     {
       self,
       nixpkgs,
       flake-utils,
+      fenix,
     }:
     flake-utils.lib.eachDefaultSystem (
       system:
@@ -22,7 +27,8 @@
           pkgs.go-task
           pkgs.rust-analyzer
           pkgs.gdb
-          pkgs.rustfmt
+          # Nightly rustfmt for unstable import options (see rustfmt.toml)
+          fenix.packages.${system}.latest.rustfmt
 
         ];
 

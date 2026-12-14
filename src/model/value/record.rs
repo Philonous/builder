@@ -2,14 +2,12 @@ use std::fmt::Display;
 
 use lasso::Rodeo;
 
-use crate::model::eval::{Lookup, RecordId, Resolved, ResolvedRef};
+use super::super::parameters::{Parameters, Patterns};
+use super::{Ident, Value};
+use crate::model::eval::{Lookup, RecordId, ResolvedRef};
 use crate::model::value::display::WithDisplayCtxExt as _;
 use crate::model::value::DisplayWith;
 use crate::nodehasher::{HashNode, NodeHasher};
-
-use super::super::parameters::{Parameters, Patterns};
-use super::Ident;
-use super::Value;
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -85,15 +83,15 @@ impl DisplayWith for RecordPattern {
         resolved: ResolvedRef<'a>,
     ) -> std::fmt::Result {
         let record = resolved.get(self.schema);
-        record.name.fmt(f, resolved);
-        write!(f, "(");
+        record.name.fmt(f, resolved)?;
+        write!(f, "(")?;
         let mut iter = record.fields.0.iter().zip(self.patterns.0.iter());
-        if let Some(((param, _), (pat))) = iter.next() {
+        if let Some(((param, _), pat)) = iter.next() {
             param.fmt(f, resolved)?;
             write!(f, " = ")?;
             pat.fmt(f, resolved)?;
         }
-        for ((param, _), (pat)) in iter {
+        for ((param, _), pat) in iter {
             write!(f, ", ")?;
             param.fmt(f, resolved)?;
             write!(f, " = ")?;
@@ -150,7 +148,7 @@ impl DisplayWith for Record {
                 value.with_ctx(resolved)
             )?;
 
-            for ((name, param), value) in it {
+            for ((name, _param), value) in it {
                 write!(
                     f,
                     ", {}={}",

@@ -3,10 +3,6 @@
 // First test should create a temporary directory, copy all files from the source directory (hard-coded for the test),
 // run crate::main::run(source_dir), then leave space for the actual test
 
-use std::fs;
-use std::path::Path;
-use tempfile::TempDir;
-
 mod project;
 
 use project::{Project, Status};

@@ -1,6 +1,5 @@
 use std::sync::LazyLock;
 
-use builder;
 use builder::model::rule::{ReportResult, TargetReport};
 use tracing_subscriber::EnvFilter;
 
@@ -43,7 +42,7 @@ impl Report {
     }
     pub fn status(&self, name: &str) -> Status {
         match &self.find(name).result {
-            ReportResult::Success { clean, value } => {
+            ReportResult::Success { clean, .. } => {
                 if *clean {
                     Status::OkClean
                 } else {
@@ -52,7 +51,7 @@ impl Report {
             }
             ReportResult::Skipped => Status::Skipped,
             ReportResult::Cancelled => Status::Cancelled,
-            ReportResult::Error { error } => Status::Error,
+            ReportResult::Error { .. } => Status::Error,
         }
     }
     pub fn assert_ok(&self) {

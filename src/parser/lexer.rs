@@ -1,9 +1,9 @@
 use std::fmt;
 
 use logos::{Lexer, Logos, Span};
+use thiserror::Error;
 
 use super::string::Quoted;
-use thiserror::Error;
 
 #[derive(Debug, Error, PartialEq, Clone, Default)]
 pub enum LexError {
@@ -347,9 +347,9 @@ impl<'a> Iterator for Tokenizer<'a> {
 
 #[cfg(test)]
 mod test {
-    use super::*;
-    use insta;
     use std::fs;
+
+    use super::*;
 
     #[test]
     fn golden() {

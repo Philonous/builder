@@ -1,22 +1,17 @@
-use lasso::Rodeo;
-use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 use std::io::Write;
 
+use lasso::Rodeo;
+use serde::{Deserialize, Serialize};
+
 use crate::error::{self};
-use crate::model::eval::{self, Lookup};
+use crate::model::eval::{self, Lookup, Resolved, ResolvedRef, Value};
 use crate::model::parameters::Arguments;
-use crate::model::rule::{ModuleId, Target};
-use crate::model::value::{Ident, Record};
+use crate::model::rule::{FastTrace, ModuleId, Target, Trace};
+use crate::model::value::display::WithDisplayCtxExt;
+use crate::model::value::{record, Ident, Record};
+use crate::store;
 use crate::util::OrNA;
-use crate::{
-    model::{
-        eval::{Resolved, ResolvedRef, Value},
-        rule::{FastTrace, Trace},
-        value::{display::WithDisplayCtxExt, record},
-    },
-    store,
-};
 
 #[derive(Debug, thiserror::Error)]
 pub enum Error {
@@ -46,7 +41,7 @@ impl Resolver {
 
 // Helper types that can be serialized
 #[derive(Debug, Serialize, Deserialize, Hash, Clone)]
-pub enum SerializedValue {
+enum SerializedValue {
     Bool(bool),
     Int(i64),
     Record(SerializedRecord),
@@ -55,7 +50,7 @@ pub enum SerializedValue {
 }
 
 impl SerializedValue {
-    pub fn resolve(self, resolver: &mut Resolver) -> Result<Value, Error> {
+    fn resolve(self, resolver: &mut Resolver) -> Result<Value, Error> {
         Ok(match self {
             SerializedValue::Unit => Value::Unit,
             SerializedValue::String(s) => Value::String(s),
@@ -81,13 +76,13 @@ impl SerializedValue {
 }
 
 #[derive(Debug, Serialize, Deserialize, Hash, Clone)]
-pub struct SerializedRecord {
+struct SerializedRecord {
     name: String,
     values: Vec<(String, SerializedValue)>,
 }
 
 impl SerializedRecord {
-    pub fn resolve(
+    fn resolve(
         &self,
         resolver: &mut Resolver,
     ) -> Result<record::Record, Error> {
@@ -152,13 +147,13 @@ impl SerializedRecord {
 }
 
 #[derive(Debug, Serialize, Deserialize, Hash)]
-pub struct SerializedTarget {
+struct SerializedTarget {
     module: SerializedModule,
     record: SerializedRecord,
 }
 
 impl SerializedTarget {
-    pub fn resolve(self, resolved: &mut Resolver) -> Result<Target, Error> {
+    fn resolve(self, resolved: &mut Resolver) -> Result<Target, Error> {
         Ok(Target {
             module: self.module.resolve(resolved)?,
             record: self.record.resolve(resolved)?,
@@ -190,7 +185,7 @@ impl std::fmt::Display for SerializedModule {
 }
 
 impl SerializedModule {
-    pub fn resolve(self, resolver: &mut Resolver) -> Result<ModuleId, Error> {
+    fn resolve(self, resolver: &mut Resolver) -> Result<ModuleId, Error> {
         // Intern record name
         let name: Vec<Ident> =
             self.0.iter().map(|nm| resolver.intern(nm)).collect();
@@ -213,16 +208,16 @@ impl SerializedModule {
 }
 
 #[derive(Serialize, Deserialize, Debug, Hash)]
-pub struct SerializedDependency {
-    pub target: SerializedTarget,
+struct SerializedDependency {
+    target: SerializedTarget,
     // Last seen trace and fast trace
-    pub trace: Option<Trace>,
-    pub fast_trace: Option<FastTrace>,
-    pub result: SerializedValue,
+    trace: Option<Trace>,
+    fast_trace: Option<FastTrace>,
+    result: SerializedValue,
 }
 
 impl SerializedDependency {
-    pub fn resolve(self, resolver: &mut Resolver) -> Result<Dependency, Error> {
+    fn resolve(self, resolver: &mut Resolver) -> Result<Dependency, Error> {
         Ok(Dependency {
             target: self.target.resolve(resolver)?,
             fast_trace: self.fast_trace,
@@ -242,21 +237,18 @@ impl SerializedDependency {
 }
 
 #[derive(Serialize, Deserialize, Debug, Hash)]
-pub struct SerializedDatabaseEntry {
-    pub module: SerializedModule,
-    pub target: SerializedRecord,
-    pub fast_trace: Option<FastTrace>,
-    pub trace: Option<Trace>,
-    pub rule_hash: u64,
-    pub result: SerializedValue,
-    pub dependencies: Vec<Vec<SerializedDependency>>,
+struct SerializedDatabaseEntry {
+    module: SerializedModule,
+    target: SerializedRecord,
+    fast_trace: Option<FastTrace>,
+    trace: Option<Trace>,
+    rule_hash: u64,
+    result: SerializedValue,
+    dependencies: Vec<Vec<SerializedDependency>>,
 }
 
 impl SerializedDatabaseEntry {
-    pub fn resolve(
-        self,
-        resolver: &mut Resolver,
-    ) -> Result<DatabaseEntry, Error> {
+    fn resolve(self, resolver: &mut Resolver) -> Result<DatabaseEntry, Error> {
         Ok(DatabaseEntry {
             target: Target {
                 module: self.module.resolve(resolver)?,

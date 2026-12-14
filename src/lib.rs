@@ -1,11 +1,17 @@
-use std::{
-    fs,
-    io::{ErrorKind, IsTerminal},
-    path::Path,
-    sync::Arc,
-};
+use std::fs;
+use std::io::{ErrorKind, IsTerminal};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use ariadne::Source;
+use clap::{Parser, Subcommand};
+use tracing_subscriber::EnvFilter;
+
+use crate::log::blog;
+use crate::model::eval::{self, Lookup, Resolved, ResolvedRef};
+use crate::model::rule::database::Database;
+use crate::model::rule::ModuleId;
+use crate::model::value::WithDisplayCtxExt;
 
 // mod error;
 pub mod analyser;
@@ -18,21 +24,6 @@ pub mod parser;
 pub mod process;
 pub mod store;
 pub mod util;
-
-use clap::{Parser, Subcommand};
-use model::rule::database::Database;
-use std::path::PathBuf;
-use tracing_subscriber::EnvFilter;
-
-use crate::{
-    error::Errors,
-    model::{
-        eval::{self, Lookup, Resolved, ResolvedRef},
-        rule::{ModuleId, Modules},
-        value::WithDisplayCtxExt,
-    },
-};
-use log::blog;
 
 #[derive(clap::Parser, Debug)]
 #[command(name = "myapp")]
@@ -330,7 +321,6 @@ pub fn run_main() -> Result<(), std::io::Error> {
                     }
                 } else {
                     let src = Arc::from(read_file(&cli.file).as_str());
-                    let source = Source::from(Arc::clone(&src));
 
                     let ast = parse(&src);
                     let mut resolved =
